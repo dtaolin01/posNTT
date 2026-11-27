@@ -1,0 +1,42 @@
+<Window x:Class="PosToko.BackOffice.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Back Office" Width="1366" Height="768" WindowState="Maximized"
+        Background="{StaticResource Latar}" FontFamily="Segoe UI" FontSize="13">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource Navy}" Height="44" Padding="14,0">
+            <DockPanel VerticalAlignment="Center">
+                <TextBlock Text="BACK OFFICE" Foreground="White" FontWeight="Bold" FontSize="14" Width="196"/>
+                <TextBlock x:Name="TeksStatus" DockPanel.Dock="Right" Foreground="#7FD1A0"/>
+                <TextBlock/>
+            </DockPanel>
+        </Border>
+
+        <!-- Menu samping: sama dengan mockup. Tag = nama halaman. -->
+        <Border DockPanel.Dock="Left" Width="210" Background="White" BorderBrush="{StaticResource Garis}" BorderThickness="0,0,1,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="8" x:Name="Menu">
+                    <RadioButton Style="{StaticResource Menu}" Content="Beranda" Tag="Beranda" Checked="Menu_Checked"/>
+                    <TextBlock Style="{StaticResource Kelompok}" Text="MASTER"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Barang &amp; Harga" Tag="Barang" Checked="Menu_Checked" IsChecked="True"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Pelanggan &amp; Piutang" Tag="Pelanggan" Checked="Menu_Checked"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Supplier &amp; Hutang" Tag="Supplier" Checked="Menu_Checked"/>
+                    <TextBlock Style="{StaticResource Kelompok}" Text="PENJUALAN"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Faktur Penjualan" Tag="Faktur" Checked="Menu_Checked"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Retur Penjualan" Tag="Retur" Checked="Menu_Checked"/>
+                    <TextBlock Style="{StaticResource Kelompok}" Text="PEMBELIAN"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Penerimaan Barang" Tag="Pembelian" Checked="Menu_Checked"/>
+                    <TextBlock Style="{StaticResource Kelompok}" Text="STOK"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Mutasi Antar Cabang" Tag="Mutasi" Checked="Menu_Checked"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Stok Opname" Tag="Opname" Checked="Menu_Checked"/>
+                    <TextBlock Style="{StaticResource Kelompok}" Text="LAINNYA"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Laporan" Tag="Laporan" Checked="Menu_Checked"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="User &amp; Hak Akses" Tag="User" Checked="Menu_Checked"/>
+                    <RadioButton Style="{StaticResource Menu}" Content="Pengaturan" Tag="Pengaturan" Checked="Menu_Checked"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <ContentControl x:Name="Isi" Margin="16,14"/>
+    </DockPanel>
+</Window>

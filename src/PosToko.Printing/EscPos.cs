@@ -1,0 +1,47 @@
+using System.Text;
+
+namespace PosToko.Printing;
+
+/// <summary>
+/// Penyusun perintah ESC/POS (bahasa printer thermal Epson, Xprinter, dll).
+/// Hasilnya byte[] yang dikirim apa adanya ke printer lewat RawPrinter.
+/// </summary>
+public sealed class EscPos
+{
+    private readonly List<byte> _buf = new();
+    private static readonly Encoding Enc = Encoding.Latin1;
+
+    /// <summary>Lebar kertas dalam karakter: 80 mm = 48 karakter, 58 mm = 32 karakter (font A).</summary>
+    public int Lebar { get; }
+
+    public EscPos(int lebarKarakter) { Lebar = lebarKarakter; Tambah(0x1B, 0x40); }   // ESC @ = reset
+
+    private EscPos Tambah(params byte[] b) { _buf.AddRange(b); return this; }
+
+    public EscPos Teks(string s) { _buf.AddRange(Enc.GetBytes(s)); return this; }
+    public EscPos Baris(string s = "") => Teks(s).Tambah(0x0A);
+
+    public EscPos Tengah() => Tambah(0x1B, 0x61, 1);
+    public EscPos Kiri() => Tambah(0x1B, 0x61, 0);
+    public EscPos Tebal(bool on = true) => Tambah(0x1B, 0x45, (byte)(on ? 1 : 0));
+    /// <summary>Huruf 2x tinggi & lebar (untuk TOTAL).</summary>
+    public EscPos Besar(bool on = true) => Tambah(0x1D, 0x21, (byte)(on ? 0x11 : 0x00));
+
+    public EscPos Garis(char c = '-') => Baris(new string(c, Lebar));
+
+    /// <summary>Kiri & kanan dalam satu baris: "Subtotal ........ 226.500"</summary>
+    public EscPos KiriKanan(string kiri, string kanan, int lebar = 0)
+    {
+        lebar = lebar == 0 ? Lebar : lebar;
+        if (kiri.Length + kanan.Length + 1 > lebar) kiri = kiri[..Math.Max(0, lebar - kanan.Length - 1)];
+        var spasi = Math.Max(1, lebar - kiri.Length - kanan.Length);
+        return Baris(kiri + new string(' ', spasi) + kanan);
+    }
+
+    public EscPos Potong() => Tambah(0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00);   // feed + partial cut
+
+    /// <summary>Buka laci uang (laci tersambung ke printer lewat kabel RJ11).</summary>
+    public EscPos BukaLaci() => Tambah(0x1B, 0x70, 0x00, 0x19, 0xFA);
+
+    public byte[] Hasil() => _buf.ToArray();
+}

@@ -1,0 +1,8 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+# jangan commit password asli
+appsettings.Production.json
+appsettings.Local.json

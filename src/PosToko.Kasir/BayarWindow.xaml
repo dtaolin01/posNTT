@@ -1,0 +1,32 @@
+<Window x:Class="PosToko.Kasir.BayarWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Pembayaran" Width="520" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="14" PreviewKeyDown="Window_PreviewKeyDown">
+    <StackPanel Margin="20">
+        <TextBlock Text="TOTAL BELANJA" Foreground="{StaticResource Redup}" FontSize="12" FontWeight="Bold"/>
+        <TextBlock x:Name="TeksTotal" FontSize="30" FontWeight="Bold" FontFamily="Consolas"/>
+
+        <TextBlock Text="CARA BAYAR (F1 Tunai · F2 Debit · F3 Kredit · F4 QRIS · F5 Transfer)" Margin="0,14,0,4"
+                   Foreground="{StaticResource Redup}" FontSize="12" FontWeight="Bold"/>
+        <ComboBox x:Name="PilihMetode" SelectedIndex="0" Height="34" SelectionChanged="Hitung">
+            <ComboBoxItem Content="TUNAI"/><ComboBoxItem Content="DEBIT"/><ComboBoxItem Content="KREDIT"/>
+            <ComboBoxItem Content="QRIS"/><ComboBoxItem Content="TRANSFER"/><ComboBoxItem Content="VOUCHER"/>
+        </ComboBox>
+
+        <TextBlock Text="JUMLAH DIBAYAR" Margin="0,14,0,4" Foreground="{StaticResource Redup}" FontSize="12" FontWeight="Bold"/>
+        <TextBox x:Name="KolomBayar" Height="56" FontSize="28" FontFamily="Consolas" HorizontalContentAlignment="Right"
+                 VerticalContentAlignment="Center" BorderBrush="{StaticResource Aksen}" BorderThickness="2" TextChanged="Hitung"/>
+        <TextBlock Text="Kosongkan lalu Enter = uang pas" Foreground="{StaticResource Redup}" FontSize="12" Margin="0,4,0,0"/>
+
+        <Border Background="{StaticResource Navy}" CornerRadius="10" Padding="16,12" Margin="0,16,0,0">
+            <StackPanel>
+                <TextBlock Text="KEMBALIAN" Foreground="#AFC0D8" FontSize="12" FontWeight="Bold"/>
+                <TextBlock x:Name="TeksKembali" Foreground="{StaticResource Emas}" FontSize="32" FontWeight="Bold" FontFamily="Consolas"/>
+            </StackPanel>
+        </Border>
+
+        <Button Content="Enter   SELESAI" Height="54" Margin="0,16,0,0" Background="{StaticResource Hijau}"
+                Foreground="White" FontSize="18" FontWeight="Bold" Click="Selesai_Click"/>
+    </StackPanel>
+</Window>

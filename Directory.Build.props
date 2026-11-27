@@ -1,0 +1,13 @@
+<Project>
+  <!-- Pengaturan yang berlaku untuk SEMUA proyek di dalam solusi ini -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Company>[NAMA TOKO]</Company>
+    <Product>PosToko</Product>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>

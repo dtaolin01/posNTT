@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Core: aturan bisnis murni (tanpa database, tanpa tampilan). Paling mudah dites. -->
+  <PropertyGroup>
+    <RootNamespace>PosToko.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

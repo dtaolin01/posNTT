@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Printing: struk thermal (ESC/POS), buka laci uang, kirim langsung ke printer Windows -->
+  <PropertyGroup>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PosToko.Core\PosToko.Core.csproj" />
+  </ItemGroup>
+</Project>

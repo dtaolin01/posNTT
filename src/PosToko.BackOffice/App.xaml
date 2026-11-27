@@ -1,0 +1,44 @@
+<Application x:Class="PosToko.BackOffice.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <SolidColorBrush x:Key="Navy" Color="#10233F"/>
+        <SolidColorBrush x:Key="Aksen" Color="#1F5FBF"/>
+        <SolidColorBrush x:Key="Latar" Color="#E9ECF1"/>
+        <SolidColorBrush x:Key="Garis" Color="#CDD3DD"/>
+        <SolidColorBrush x:Key="Redup" Color="#5A6575"/>
+
+        <!-- Tombol menu samping -->
+        <Style x:Key="Menu" TargetType="RadioButton">
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="b" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#EAF1FC"/>
+                                <Setter Property="Foreground" Value="{StaticResource Aksen}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#F3F5F8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Kelompok" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#8A94A6"/>
+            <Setter Property="Margin" Value="10,10,0,2"/>
+        </Style>
+    </Application.Resources>
+</Application>

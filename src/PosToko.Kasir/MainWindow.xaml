@@ -1,0 +1,120 @@
+<Window x:Class="PosToko.Kasir.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Kasir" WindowState="Maximized" Background="{StaticResource Latar}"
+        FontFamily="Segoe UI" FontSize="14" PreviewKeyDown="Window_PreviewKeyDown">
+    <DockPanel>
+        <!-- Bar atas -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource Navy}" Padding="12,6">
+            <TextBlock Text="{Binding Judul}" Foreground="White" FontWeight="SemiBold"/>
+        </Border>
+
+        <!-- Baris pesan (info / error) -->
+        <Border DockPanel.Dock="Bottom" Padding="12,6" Background="White" BorderBrush="{StaticResource Garis}" BorderThickness="0,1,0,0">
+            <TextBlock Text="{Binding Pesan}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{StaticResource Redup}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding PesanError}" Value="True">
+                                <Setter Property="Foreground" Value="#B4531A"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Border>
+
+        <Grid Margin="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="370"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ============ KIRI: scan, tabel, tombol F ============ -->
+            <DockPanel Grid.Column="0" Margin="0,0,12,0">
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="240"/>
+                    </Grid.ColumnDefinitions>
+                    <Border BorderBrush="{StaticResource Aksen}" BorderThickness="2" CornerRadius="8" Background="White" Height="52">
+                        <TextBox x:Name="KolomScan" Text="{Binding Input, UpdateSourceTrigger=PropertyChanged}"
+                                 BorderThickness="0" FontSize="18" VerticalContentAlignment="Center" Padding="12,0"
+                                 KeyDown="KolomScan_KeyDown"
+                                 ToolTip="Scan barcode (kaleng / karton otomatis), ketik kode, atau 3*kode untuk jumlah 3"/>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource Kartu}" Margin="10,0,0,0" Padding="12,6">
+                        <StackPanel>
+                            <TextBlock Text="PELANGGAN (F7)" FontSize="11" Foreground="{StaticResource Redup}"/>
+                            <TextBlock Text="{Binding Pelanggan}" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Tombol F (bisa diklik juga) -->
+                <UniformGrid DockPanel.Dock="Bottom" Columns="9" Margin="0,10,0,0">
+                    <Button Style="{StaticResource TombolF}" Content="F2&#x0a;Cari" Click="Cari_Click"/>
+                    <Button Style="{StaticResource TombolF}" Content="F3&#x0a;Ubah Qty" Click="Qty_Click"/>
+                    <Button Style="{StaticResource TombolF}" Content="F9&#x0a;Satuan" Click="Satuan_Click"/>
+                    <Button Style="{StaticResource TombolF}" Content="F4&#x0a;Diskon" IsEnabled="False"/>
+                    <Button Style="{StaticResource TombolF}" Content="F5&#x0a;Tunda" IsEnabled="False"/>
+                    <Button Style="{StaticResource TombolF}" Content="F7&#x0a;Pelanggan" IsEnabled="False"/>
+                    <Button Style="{StaticResource TombolF}" Content="F8&#x0a;Retur" IsEnabled="False"/>
+                    <Button Style="{StaticResource TombolF}" Content="Del&#x0a;Hapus" Click="Hapus_Click"/>
+                    <Button Style="{StaticResource TombolF}" Content="F11&#x0a;Tutup Shift" IsEnabled="False"/>
+                </UniformGrid>
+
+                <Border Style="{StaticResource Kartu}" Padding="0">
+                    <DataGrid ItemsSource="{Binding Baris}" SelectedItem="{Binding Dipilih}" AutoGenerateColumns="False"
+                              IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              HorizontalGridLinesBrush="#EEF0F4" BorderThickness="0" RowHeight="40" FontSize="16"
+                              CanUserSortColumns="False" Focusable="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="No" Binding="{Binding No}" Width="45"/>
+                            <DataGridTextColumn Header="Nama Barang" Binding="{Binding Nama}" Width="*"/>
+                            <DataGridTextColumn Header="Satuan (F9)" Binding="{Binding Satuan}" Width="100"/>
+                            <DataGridTextColumn Header="Qty" Binding="{Binding Qty}" Width="70"/>
+                            <DataGridTextColumn Header="Harga" Binding="{Binding Harga}" Width="120"/>
+                            <DataGridTextColumn Header="Disc" Binding="{Binding Diskon}" Width="80"/>
+                            <DataGridTextColumn Header="Jumlah" Binding="{Binding Jumlah}" Width="130"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+            </DockPanel>
+
+            <!-- ============ KANAN: total & bayar ============ -->
+            <DockPanel Grid.Column="1">
+                <Border DockPanel.Dock="Top" Background="{StaticResource Navy}" CornerRadius="10" Padding="20,16">
+                    <StackPanel>
+                        <TextBlock Text="TOTAL BELANJA" Foreground="#AFC0D8" FontSize="13"/>
+                        <TextBlock Text="{Binding TotalTeks}" Foreground="{StaticResource Emas}" FontSize="44"
+                                   FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Right"/>
+                        <TextBlock Text="{Binding JumlahBarisTeks}" Foreground="#AFC0D8" HorizontalAlignment="Right"/>
+                    </StackPanel>
+                </Border>
+                <Border DockPanel.Dock="Top" Style="{StaticResource Kartu}" Margin="0,10,0,0">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="Subtotal" Foreground="{StaticResource Redup}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding SubtotalTeks}"/>
+                        <TextBlock Grid.Row="1" Text="PPN (termasuk)" Foreground="{StaticResource Redup}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding PpnTeks}"/>
+                    </Grid>
+                </Border>
+                <Border DockPanel.Dock="Top" Style="{StaticResource Kartu}" Margin="0,10,0,0">
+                    <StackPanel>
+                        <TextBlock Text="BARANG TERAKHIR" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Redup}"/>
+                        <TextBlock Text="{Binding BarangTerakhir}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding BarangTerakhirInfo}" Foreground="{StaticResource Redup}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+                <Button DockPanel.Dock="Bottom" Height="64" Margin="0,10,0,0" Background="{StaticResource Hijau}"
+                        Foreground="White" FontSize="20" FontWeight="Bold" Content="F12   BAYAR" Click="Bayar_Click" Focusable="False"/>
+                <Border/>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>
