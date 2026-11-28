@@ -42,8 +42,8 @@ public sealed class LoginWindow : Window
             await Rakit.AmanAsync(async () =>
             {
                 var p = await new PenggunaRepository(k.Db).LoginAsync(u.Kode, pin.Password, k.Toko?.CabangId);
-                if (k.ModePusat && p.CabangId is not null && !p.Boleh(Izin.LaporanSemua))
-                    throw new AturanBisnisException("BO Pusat hanya untuk Owner / user yang boleh melihat semua cabang");
+                if (k.ModePusat && p.CabangId is not null && p.CabangKode != "PST" && !p.Boleh(Izin.LaporanSemua))
+                    throw new AturanBisnisException("BO Pusat hanya untuk Owner, user cabang PST (Kantor Pusat), atau user yang boleh melihat semua cabang");
                 if (p.PeranKode == "KASIR") throw new AturanBisnisException("User kasir tidak bisa masuk Back Office");
                 Pengguna = p;
                 DialogResult = true;

@@ -84,8 +84,12 @@ public sealed class UserHalaman : HalamanDasar
         var peranDaftar = await new PenggunaRepository(K.Db).PeranAsync();
         var username = Rakit.Kotak(u.Username); var nama = Rakit.Kotak(u.Nama);
         var peran = Rakit.Combo(peranDaftar, tampil: nameof(Pilihan.Nama)); peran.SelectedItem = peranDaftar.FirstOrDefault(p => p.Kode == u.PeranKode);
-        var cabang = Rakit.Combo(new[] { new Pilihan { Nama = "Semua (Owner)" } }.Concat(K.Cabang).ToList(), tampil: nameof(Pilihan.Nama));
-        cabang.SelectedItem = (cabang.ItemsSource as List<Pilihan>)!.FirstOrDefault(c => c.Id == u.CabangId) ?? (cabang.ItemsSource as List<Pilihan>)![u.CabangId is null ? 0 : 1];
+        // Termasuk "PST · Kantor Pusat Surabaya" supaya admin/staf kantor pusat bisa dibuat (selain Owner wajib punya cabang).
+        var daftarCabang = new[] { new Pilihan { Nama = "Semua (Owner)" } }
+            .Concat((await new OrganisasiRepository(K.Db).CabangAsync(termasukPusat: true)).Select(c => new Pilihan { Id = c.Id, Kode = c.Kode, Nama = $"{c.Kode} · {c.Nama}" }))
+            .ToList();
+        var cabang = Rakit.Combo(daftarCabang, tampil: nameof(Pilihan.Nama));
+        cabang.SelectedItem = daftarCabang.FirstOrDefault(c => c.Id == u.CabangId) ?? daftarCabang[u.CabangId is null ? 0 : 1];
         var pin = Rakit.Pin(); var pin2 = Rakit.Pin();
         var aktif = Rakit.Cek("Aktif", u.Aktif);
         var sp = Rakit.Form(Rakit.Isian("Username (untuk login)", username, 200), Rakit.Isian("Nama tampil", nama, 230), Rakit.Isian("Peran", peran, 200),

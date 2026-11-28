@@ -107,6 +107,27 @@ public class BackOfficeTests
     }
 
     [SkippableFact]
+    public async Task User_admin_kantor_pusat_bercabang_PST()
+    {
+        Skip.IfNot(DatabaseUji.Tersedia, "PostgreSQL uji tidak tersedia");
+        await using var u = await DatabaseUji.BuatAsync();
+        var pusat = u.SebagaiDb("app_backoffice");
+        var repo = new PenggunaRepository(pusat);
+        var owner = await repo.LoginAsync("owner", "1234");
+        var pst = (await new OrganisasiRepository(pusat).CabangAsync(termasukPusat: true)).Single(c => c.Kode == "PST");
+        Assert.DoesNotContain(await new OrganisasiRepository(pusat).CabangAsync(), c => c.Kode == "PST");
+
+        await Assert.ThrowsAsync<AturanBisnisException>(() => repo.SimpanAsync(null, "adminsby", "Admin SBY", "ADMIN", null, true, "7777", owner.Id));
+        await repo.SimpanAsync(null, "adminsby", "Admin SBY", "ADMIN", pst.Id, true, "7777", owner.Id);
+
+        var a = await repo.LoginAsync("adminsby", "7777");             // BO Pusat (tanpa cabang toko)
+        Assert.Equal("PST", a.CabangKode);
+        Assert.False(a.Boleh(Izin.AdminSistem));
+        await Assert.ThrowsAsync<AturanBisnisException>(() => repo.LoginAsync("adminsby", "7777", DatabaseUji.Btn)); // tidak bisa di BO toko
+        Assert.DoesNotContain(await repo.DaftarLoginAsync(DatabaseUji.Btn), p => p.Kode == "adminsby");
+    }
+
+    [SkippableFact]
     public async Task PO_pusat_penerimaan_toko_tanpa_harga_hutang_dan_bayar_hutang()
     {
         Skip.IfNot(DatabaseUji.Tersedia, "PostgreSQL uji tidak tersedia");
