@@ -1,5 +1,5 @@
 -- =====================================================================
---  PosToko — Skema database PostgreSQL (versi 16 ke atas)
+--  PosToko — Skema database PostgreSQL (versi 16 ke atas, diuji di 18)
 --  Dipakai SAMA PERSIS di: server toko Betun, server toko Kupang, dan VPS.
 --
 --  Prinsip desain:
@@ -78,6 +78,9 @@ CREATE TABLE peran_izin (
     peran_kode    varchar(20) NOT NULL REFERENCES peran(kode),
     izin_kode     varchar(40) NOT NULL REFERENCES izin(kode),
     mode          varchar(5)  NOT NULL CHECK (mode IN ('YA','SPV','TIDAK')),
+    cabang_asal   varchar(3) NOT NULL DEFAULT 'PST',      -- matriks hak akses diatur Pusat, turun ke toko
+    rev           bigint, dibuat_pada timestamptz NOT NULL DEFAULT now(),
+    diubah_pada   timestamptz NOT NULL DEFAULT now(), dihapus_pada timestamptz,
     PRIMARY KEY (peran_kode, izin_kode)
 );
 
@@ -369,6 +372,7 @@ CREATE TABLE penjualan (
     no_seri_pajak varchar(40),
     keterangan    text,
     dicetak_kali  int NOT NULL DEFAULT 0,
+    kembalian     numeric(18,2) NOT NULL DEFAULT 0,      -- kembalian tunai yang keluar dari laci
     dibuat_oleh   uuid REFERENCES pengguna(id),
     dibatalkan_oleh uuid REFERENCES pengguna(id),
     cabang_asal   varchar(3) NOT NULL,
@@ -389,6 +393,7 @@ CREATE TABLE penjualan_detail (
     qty_dasar     numeric(18,3) GENERATED ALWAYS AS (qty * isi) STORED,
     harga         numeric(18,2) NOT NULL,
     diskon        numeric(18,2) NOT NULL DEFAULT 0,      -- total diskon baris (Rp)
+    diskon_teks   varchar(20),                           -- yang diketik: "2%", "3%+1%"
     jumlah        numeric(18,2) NOT NULL,                -- qty*harga - diskon
     hpp           numeric(18,4) NOT NULL DEFAULT 0,      -- HPP per satuan dasar saat dijual
     cabang_asal   varchar(3) NOT NULL,
@@ -418,8 +423,13 @@ CREATE TABLE pesanan_beli (           -- PO
     tanggal       date NOT NULL DEFAULT current_date,
     supplier_id   uuid NOT NULL REFERENCES supplier(id),
     kirim_paling_lambat date,
+    tempo_hari    int NOT NULL DEFAULT 0,
+    subtotal      numeric(18,2) NOT NULL DEFAULT 0,
+    ppn           numeric(18,2) NOT NULL DEFAULT 0,
+    total         numeric(18,2) NOT NULL DEFAULT 0,
     status        varchar(10) NOT NULL DEFAULT 'BUKA' CHECK (status IN ('BUKA','SEBAGIAN','SELESAI','BATAL')),
     keterangan    text,
+    dibuat_oleh   uuid REFERENCES pengguna(id),
     cabang_asal   varchar(3) NOT NULL,
     rev           bigint, dibuat_pada timestamptz NOT NULL DEFAULT now(),
     diubah_pada   timestamptz NOT NULL DEFAULT now(), dihapus_pada timestamptz
@@ -431,7 +441,7 @@ CREATE TABLE pesanan_beli_detail (
     satuan        varchar(10) NOT NULL,
     isi           numeric(18,3) NOT NULL,
     qty           numeric(18,3) NOT NULL,
-    qty_diterima  numeric(18,3) NOT NULL DEFAULT 0,
+    qty_diterima  numeric(18,3) NOT NULL DEFAULT 0,     -- dalam satuan PO
     harga         numeric(18,2) NOT NULL,
     cabang_asal   varchar(3) NOT NULL,
     rev           bigint, dibuat_pada timestamptz NOT NULL DEFAULT now(),
@@ -471,6 +481,7 @@ CREATE TABLE pembelian_detail (
     qty_dasar     numeric(18,3) GENERATED ALWAYS AS (qty * isi) STORED,
     harga         numeric(18,2) NOT NULL,
     jumlah        numeric(18,2) NOT NULL,
+    pesanan_detail_id uuid REFERENCES pesanan_beli_detail(id),
     exp_batch     varchar(40),
     catatan       text,
     cabang_asal   varchar(3) NOT NULL,
@@ -490,7 +501,11 @@ CREATE TABLE retur (
     tanggal       date NOT NULL DEFAULT current_date,
     penjualan_id  uuid REFERENCES penjualan(id),
     pembelian_id  uuid REFERENCES pembelian(id),
-    penyelesaian  varchar(12) NOT NULL CHECK (penyelesaian IN ('POTONG_TAGIHAN','UANG_KEMBALI','TUKAR_BARANG')),
+    penyelesaian  varchar(14) NOT NULL CHECK (penyelesaian IN ('POTONG_TAGIHAN','UANG_KEMBALI','TUKAR_BARANG')),
+    shift_id      uuid REFERENCES shift_kasir(id),       -- retur di kasir: uang kembali keluar dari laci shift ini
+    pelanggan_id  uuid REFERENCES pelanggan(id),
+    disetujui_spv uuid REFERENCES pengguna(id),
+    keterangan    text,
     subtotal      numeric(18,2) NOT NULL DEFAULT 0,
     ppn           numeric(18,2) NOT NULL DEFAULT 0,
     total         numeric(18,2) NOT NULL DEFAULT 0,
@@ -504,6 +519,7 @@ CREATE TABLE retur (
 CREATE TABLE retur_detail (
     id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     retur_id      uuid NOT NULL REFERENCES retur(id),
+    penjualan_detail_id uuid REFERENCES penjualan_detail(id),   -- baris nota asal (cek qty retur tidak melebihi)
     barang_id     uuid NOT NULL REFERENCES barang(id),
     satuan        varchar(10) NOT NULL,
     isi           numeric(18,3) NOT NULL,
@@ -615,6 +631,9 @@ CREATE TABLE opname (
     gudang_id     uuid NOT NULL REFERENCES gudang(id),
     tanggal       date NOT NULL DEFAULT current_date,
     status        varchar(9) NOT NULL DEFAULT 'HITUNG' CHECK (status IN ('HITUNG','DIAJUKAN','DIPOSTING','BATAL')),
+    kategori      text,                                  -- keterangan cakupan, mis. "Cat Tembok, Pelarut"
+    diajukan_pada timestamptz,
+    dibuat_oleh   uuid REFERENCES pengguna(id),
     disetujui_oleh uuid REFERENCES pengguna(id),
     keterangan    text,
     cabang_asal   varchar(3) NOT NULL,
@@ -627,6 +646,7 @@ CREATE TABLE opname_detail (
     barang_id     uuid NOT NULL REFERENCES barang(id),
     qty_sistem    numeric(18,3) NOT NULL,                -- satuan dasar, dikunci saat mulai hitung
     qty_fisik     numeric(18,3),                         -- satuan dasar
+    fisik_teks    varchar(60),                           -- yang diketik petugas, mis. "11 CRT + 1 KLG"
     keterangan    text,
     cabang_asal   varchar(3) NOT NULL,
     rev           bigint, dibuat_pada timestamptz NOT NULL DEFAULT now(),
@@ -679,4 +699,47 @@ CREATE TABLE sync_status (
     rev_terakhir  bigint NOT NULL DEFAULT 0,
     waktu         timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tujuan, arah, tabel)
+);
+
+-- ---------------------------------------------------------------------
+--  TAMBAHAN v0.2
+-- ---------------------------------------------------------------------
+-- Identitas server ini (SATU baris, TIDAK disinkron): 'PST' di VPS, 'BTN' / 'KPG' di server toko.
+-- Dipakai fn_posting_stok untuk menolak perubahan stok cabang lain (mis. dari VPS ke stok Betun).
+CREATE TABLE server_identitas (
+    satu          boolean PRIMARY KEY DEFAULT true CHECK (satu),
+    cabang_kode   varchar(3) NOT NULL,
+    dipasang_pada timestamptz NOT NULL DEFAULT now()
+);
+
+-- Nota yang DITUNDA di kasir (F5) lalu dipanggil lagi (F6). Hanya ada di server toko, tidak disinkron.
+CREATE TABLE nota_tunda (
+    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    terminal_id   uuid NOT NULL REFERENCES terminal(id),
+    pengguna_id   uuid REFERENCES pengguna(id),
+    pelanggan_id  uuid REFERENCES pelanggan(id),
+    level_kode    varchar(10) NOT NULL,
+    label         varchar(60),                           -- mis. "Bpk. topi merah"
+    isi           jsonb NOT NULL,                        -- [{barang_id, satuan, qty, harga, diskon, harga_manual}]
+    total         numeric(18,2) NOT NULL DEFAULT 0,
+    dibuat_pada   timestamptz NOT NULL DEFAULT now(),
+    dipanggil_pada timestamptz                           -- terisi = sudah dipanggil kembali
+);
+
+-- Persetujuan dari Owner (dibuat di VPS / BO Pusat, turun ke toko lewat sinkron).
+-- Contoh: opname yang diajukan toko -> Owner setujui -> server toko memposting stoknya sendiri.
+CREATE TABLE persetujuan (
+    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    jenis         varchar(12) NOT NULL CHECK (jenis IN ('OPNAME')),
+    ref_id        uuid NOT NULL,
+    ref_no        varchar(40),
+    untuk_cabang  varchar(3) NOT NULL,
+    keputusan     varchar(6) NOT NULL CHECK (keputusan IN ('SETUJU','TOLAK')),
+    catatan       text,
+    oleh          uuid REFERENCES pengguna(id),
+    diproses_pada timestamptz,                           -- diisi server toko saat dijalankan (kolom lokal)
+    cabang_asal   varchar(3) NOT NULL DEFAULT 'PST',
+    rev           bigint, dibuat_pada timestamptz NOT NULL DEFAULT now(),
+    diubah_pada   timestamptz NOT NULL DEFAULT now(), dihapus_pada timestamptz,
+    UNIQUE (jenis, ref_id)
 );

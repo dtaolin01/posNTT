@@ -6,3 +6,7 @@ obj/
 # jangan commit password asli
 appsettings.Production.json
 appsettings.Local.json
+appsettings.PusatLokal.json
+publish/
+*.dump
+TestResults/

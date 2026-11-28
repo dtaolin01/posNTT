@@ -11,13 +11,14 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PosToko.Core\PosToko.Core.csproj" />
     <ProjectReference Include="..\PosToko.Data\PosToko.Data.csproj" />
     <ProjectReference Include="..\PosToko.Printing\PosToko.Printing.csproj" />
+    <ProjectReference Include="..\PosToko.Ui\PosToko.Ui.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />

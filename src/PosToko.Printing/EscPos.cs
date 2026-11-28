@@ -18,7 +18,11 @@ public sealed class EscPos
 
     private EscPos Tambah(params byte[] b) { _buf.AddRange(b); return this; }
 
-    public EscPos Teks(string s) { _buf.AddRange(Enc.GetBytes(s)); return this; }
+    public EscPos Teks(string s) { _buf.AddRange(Enc.GetBytes(Bersihkan(s))); return this; }
+
+    /// <summary>Printer thermal hanya kenal huruf dasar: ganti simbol Unicode supaya tidak jadi "?".</summary>
+    public static string Bersihkan(string s) =>
+        s.Replace('—', '-').Replace('–', '-').Replace('−', '-').Replace('·', '.').Replace('→', '>').Replace('×', 'x');
     public EscPos Baris(string s = "") => Teks(s).Tambah(0x0A);
 
     public EscPos Tengah() => Tambah(0x1B, 0x61, 1);

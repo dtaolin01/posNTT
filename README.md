@@ -8,101 +8,136 @@ Aplikasi desktop Windows untuk toko eceran + grosir dengan **banyak satuan** (KL
 |---|---|
 | Bahasa | C# .NET 10 (LTS) |
 | Tampilan | WPF (aplikasi Windows) |
-| Database | PostgreSQL 16 ke atas (sama di toko & VPS) |
-| Server pusat | VPS Ubuntu (Rumahweb / Hostinger) |
+| Database | PostgreSQL 18 (16 ke atas bisa) — sama di toko & VPS |
+| Server pusat | VPS Ubuntu (Hostinger) |
+| Installer | Inno Setup + skrip PowerShell (dibuat otomatis di GitHub Actions) |
 | Tempat develop | MacBook (kode, tes, build exe) + Windows untuk mencoba tampilan |
+
+**Mulai pasang di toko Kupang → [docs/PANDUAN-PASANG-KUPANG.md](docs/PANDUAN-PASANG-KUPANG.md)**
 
 **Daftar isi**
 
 1. [Gambaran sistem](#1-gambaran-sistem)
-2. [Isi folder & status](#2-isi-folder--status)
-3. [Tutorial A — Menyiapkan MacBook untuk develop](#tutorial-a--menyiapkan-macbook-untuk-develop)
-4. [Tutorial B — Membuat file .exe](#tutorial-b--membuat-file-exe)
-5. [Tutorial C — Pemasangan di VPS, toko, dan Surabaya](#tutorial-c--pemasangan-di-vps-toko-dan-surabaya)
-6. [Tutorial D — Cara memakai aplikasi](#tutorial-d--cara-memakai-aplikasi)
-7. [Masalah umum & solusinya](#masalah-umum--solusinya)
-8. [Catatan teknis untuk belajar](#catatan-teknis-untuk-belajar)
+2. [Fitur & status](#2-fitur--status)
+3. [Isi folder](#3-isi-folder)
+4. [Tutorial A — Menyiapkan MacBook untuk develop](#tutorial-a--menyiapkan-macbook-untuk-develop)
+5. [Tutorial B — Membuat .exe & installer](#tutorial-b--membuat-exe--installer)
+6. [Tutorial C — Pemasangan VPS, toko, dan Surabaya](#tutorial-c--pemasangan-vps-toko-dan-surabaya)
+7. [Tutorial D — Cara memakai aplikasi](#tutorial-d--cara-memakai-aplikasi)
+8. [Masalah umum & solusinya](#masalah-umum--solusinya)
+9. [Catatan teknis untuk belajar](#catatan-teknis-untuk-belajar)
 
 ---
 
 ## 1. Gambaran sistem
 
 ```
-  BETUN                                   KUPANG
-  ┌───────────────────────────┐           ┌───────────────────────────┐
-  │ PC depan  : Kasir.exe     │           │ PC depan  : Kasir.exe     │
-  │ PC belakang:              │           │ PC belakang:              │
-  │   PostgreSQL (server toko)│           │   PostgreSQL (server toko)│
-  │   PosToko.Sync (service)  │           │   PosToko.Sync (service)  │
-  │   BackOffice.exe (TOKO)   │           │   BackOffice.exe (TOKO)   │
-  └────────────┬──────────────┘           └─────────────┬─────────────┘
-               └──────── internet ──► VPS (PostgreSQL pusat) ◄┘
-                                        │
-                     SURABAYA: BackOffice.exe (PUSAT) — lihat & atur semua cabang
-                     Synology : backup harian database VPS
+  BETUN                                        KUPANG
+  ┌────────────────────────────────┐           ┌────────────────────────────────┐
+  │ DEPAN 192.168.10.2 : Kasir.exe │           │ DEPAN 192.168.10.2 : Kasir.exe │
+  │        │ kabel LAN             │           │        │ kabel LAN             │
+  │ BELAKANG 192.168.10.1:         │           │ BELAKANG 192.168.10.1:         │
+  │   PostgreSQL (server toko)     │           │   PostgreSQL (server toko)     │
+  │   PosToko Sync (service)       │           │   PosToko Sync (service)       │
+  │   BackOffice.exe (mode TOKO)   │           │   BackOffice.exe (mode TOKO)   │
+  └───────────────┬────────────────┘           └───────────────┬────────────────┘
+                  └──────── internet ──► VPS (PostgreSQL pusat) ◄┘
+                                           │
+                SURABAYA: BackOffice.exe (mode PUSAT) — lihat & atur semua cabang
+                Synology : backup harian database VPS
 ```
 
 | Lokasi | Komputer | Yang dipasang |
 |---|---|---|
-| Betun / Kupang | PC depan | `Kasir.exe` + printer struk + laci + scanner |
-| Betun / Kupang | PC belakang | PostgreSQL + `PosToko.Sync.exe` + `BackOffice.exe` (mode TOKO) + printer dot matrix |
-| Surabaya | PC kantor | `BackOffice.exe` (mode PUSAT), tersambung ke VPS |
+| Betun / Kupang | DEPAN (tanpa internet) | `Kasir.exe` + printer struk + laci + scanner |
+| Betun / Kupang | BELAKANG (internet) | PostgreSQL + `PosToko.Sync.exe` (Windows Service) + `BackOffice.exe` mode TOKO + printer dot matrix + backup harian |
+| Surabaya | PC kantor | `BackOffice.exe` mode PUSAT, tersambung ke VPS |
 | Internet | VPS Ubuntu | PostgreSQL pusat |
 
 **Pembagian Back Office**
 
 | | BO Toko (Betun/Kupang) | BO Pusat (Surabaya) |
 |---|---|---|
-| Barang & harga | lihat saja | tambah / ubah barang, satuan, barcode, harga, harga per cabang |
-| Faktur grosir, terima pembayaran, retur | ✓ cabangnya sendiri | lihat semua cabang |
-| Penerimaan barang, mutasi, hitung opname | ✓ | lihat; **posting opname** hanya di pusat |
-| PO ke supplier, supplier & hutang | — | ✓ |
-| HPP, laba kotor, **laba rugi**, nilai persediaan | **tidak bisa dilihat** | ✓ per cabang & gabungan |
+| Barang & harga | lihat saja | tambah / ubah barang, satuan, barcode, harga 3 level, harga per cabang, harga bertingkat |
+| Faktur grosir + surat jalan, retur, terima piutang | ✓ cabangnya sendiri | lihat semua cabang; catat pembayaran transfer |
+| Penerimaan barang (dari PO Pusat), mutasi kirim/terima, hitung opname | ✓ | lihat; **setujui opname** |
+| PO ke supplier, supplier & hutang, bayar hutang | — | ✓ |
+| HPP, harga beli, laba kotor, **laba rugi**, nilai persediaan | **ditolak database** | ✓ per cabang & gabungan |
 | User, hak akses, pengaturan | — | ✓ |
 
 **Aturan kepemilikan data** (kunci supaya sinkron tidak bentrok):
-* Data master (barang, harga, user, gudang) milik `PST` → hanya diubah dari **BO Surabaya (VPS)**.
-* Transaksi (nota, stok, faktur, mutasi) milik cabang yang membuatnya (`BTN`, `KPG`).
-* Kasir **tidak butuh internet**; ia hanya ke PC belakang lewat LAN.
+* Data master (barang, harga, user, hak akses, PO, persetujuan) milik `PST` → hanya diubah dari **BO Pusat**.
+* Transaksi (nota, stok, faktur, mutasi, opname) milik cabang yang membuatnya (`BTN`, `KPG`).
+* **Stok hanya bisa diubah di server cabangnya.** Server tahu identitasnya (`07_identitas_server.sql`), jadi VPS menolak
+  mengubah stok Kupang. Persetujuan opname dari Owner turun ke toko lalu diposting di server toko.
+* Kasir **tidak butuh internet**; ia hanya ke komputer belakang lewat LAN. Jam nota memakai jam komputer belakang.
 
 ---
 
-## 2. Isi folder & status
+## 2. Fitur & status
+
+Semua fitur di bawah sudah dibuat, di-compile, dan logikanya dites otomatis dengan PostgreSQL 18
+(`tests/`). Tampilan WPF di-compile tetapi **belum pernah dibuka di Windows** — uji pertama di Kupang
+(docs/PANDUAN-PASANG-KUPANG.md bagian 4) adalah kesempatan pertama melihat layarnya.
+
+| Aplikasi | Fitur | Status |
+|---|---|---|
+| **Kasir** | login PIN, buka shift + modal, lanjutkan shift yang belum ditutup | ✅ |
+| | scan barcode satuan (kaleng/karton), `3*kode`, F2 cari (←→ satuan), F3 qty, F9 satuan | ✅ |
+| | harga 3 level (Eceran/Grosir A/B), harga khusus cabang, harga bertingkat, F7 pelanggan | ✅ |
+| | F4 diskon & Del hapus dengan **PIN supervisor**, F5 tunda / F6 panggil nota | ✅ |
+| | bayar campur (tunai + debit/kredit/QRIS/transfer), nominal cepat, kredit/piutang + uang muka | ✅ |
+| | struk thermal 80/58 mm + buka laci, Ctrl+P cetak ulang, F8 retur (uang kembali / potong piutang) | ✅ |
+| | Ctrl+K kas laci, F11 tutup shift per pecahan + selisih + laporan shift | ✅ |
+| | harga baru dari Pusat langsung terpakai (LISTEN `harga_berubah`) | ✅ |
+| **BO Toko** | Beranda, Barang (lihat), Stok & kartu stok | ✅ |
+| | Faktur grosir (harga + PPN 11%, diskon %, kredit, jatuh tempo) + cetak faktur & surat jalan | ✅ |
+| | Pelanggan & piutang: umur piutang, kartu piutang, terima pembayaran FIFO + kwitansi | ✅ |
+| | Penerimaan barang dari PO (tanpa melihat harga beli) + bukti terima | ✅ |
+| | Mutasi kirim / terima (selisih per baris) + surat jalan mutasi | ✅ |
+| | Stok opname (hitung campur satuan "11 CRT + 1 KLG"), ajukan ke Owner | ✅ |
+| | Kas masuk / keluar, Laporan harian, penjualan per barang, shift & selisih kasir, umur piutang | ✅ |
+| **BO Pusat** | semua di atas (lihat semua cabang) + master barang & harga + riwayat harga + HPP per cabang | ✅ |
+| | supplier, PO + cetak PO, hutang & bayar hutang, setujui/tolak opname | ✅ |
+| | laba rugi (penjualan − retur − HPP + selisih stok/mutasi − biaya), nilai persediaan | ✅ |
+| | user & PIN, matriks hak akses (YA / SPV / TIDAK), log aktivitas, pengaturan toko/pajak/nota | ✅ |
+| **Sync** | toko ↔ VPS tiap 15 detik, tahan internet putus, `kirim-master` untuk VPS baru | ✅ |
+| **Installer** | PosToko-Setup.exe (3 jenis komputer), skrip server toko, kasir, IP LAN, backup harian | ✅ ditulis, belum dicoba di Windows |
+| Menyusul | impor master barang dari POSX, cetak label barcode, export pajak (Coretax), pesanan penjualan (SO), retur pembelian, update otomatis | ⏳ |
+
+---
+
+## 3. Isi folder
 
 ```
-database/                     SQL (sudah diuji di PostgreSQL 16)
-  01_schema.sql               semua tabel
-  02_functions.sql            posting stok, HPP, nomor dokumen, harga, laporan, notifikasi
-  03_roles.sql                user database: app_kasir, app_backoffice, app_sync
-  04_seed_referensi.sql       satuan, level harga, peran & izin   (SEMUA server)
-  05_seed_pusat.sql           cabang, gudang, user, contoh barang  (HANYA VPS)
-  06_contoh_saldo_awal_toko.sql  contoh stok awal                 (server toko)
-  99_uji_coba.sql             uji alur mockup di satu database
-  uji_sinkron.py              uji sinkron 3 database (vps, btn, kpg)
+database/                       SQL (diuji di PostgreSQL 18)
+  01_schema.sql                 semua tabel
+  02_functions.sql              posting stok, HPP, nomor dokumen, harga, PO, opname, persetujuan, view laporan
+  03_roles.sql                  user database: app_kasir, app_bo_toko (tanpa HPP), app_backoffice, app_sync
+  04_seed_referensi.sql         satuan, level harga, peran & izin           (SEMUA server)
+  05_seed_pusat.sql             cabang, gudang, terminal, user + PIN awal    (HANYA sumber master)
+  05b_contoh_barang.sql         contoh barang & harga (opsional)
+  06_contoh_saldo_awal_toko.sql contoh stok awal (latihan)
+  07_identitas_server.sql       identitas server: PST / BTN / KPG           (SEMUA server)
+  08_impor_saldo_awal.sql       impor stok awal dari CSV (kode;qty;hpp)
+  99_uji_coba.sql, uji_sinkron.py   uji manual dengan psql / Python
 src/
-  PosToko.Core/        aturan bisnis: satuan, harga, total, PPN, terbilang
-  PosToko.Data/        akses PostgreSQL
-  PosToko.Printing/    struk thermal, laci uang, printer Windows
+  PosToko.Core/        aturan bisnis: satuan, harga, nota, PPN, diskon, PIN, terbilang, hitung shift
+  PosToko.Data/        semua akses PostgreSQL (repository per modul)
+  PosToko.Printing/    struk thermal ESC/POS, laci, dokumen dot matrix (faktur, SJ, PO, BPB, kwitansi, retur)
+  PosToko.Ui/          tampilan bersama Kasir & BO: warna, dialog, pratinjau cetak
   PosToko.Kasir/       aplikasi kasir (WPF)
-  PosToko.BackOffice/  aplikasi back office (WPF)
+  PosToko.BackOffice/  aplikasi back office (WPF) mode TOKO / PUSAT
   PosToko.Sync/        layanan sinkron toko ↔ VPS
-tests/PosToko.Core.Tests/   tes otomatis (angka sama dengan mockup)
-.github/workflows/build-exe.yml   pembuat .exe otomatis di GitHub
+tests/
+  PosToko.Core.Tests/  tes hitungan (tanpa database)
+  PosToko.Data.Tests/  tes integrasi PostgreSQL: kasir, BO toko/pusat, hak akses, sinkron 3 database
+installer/
+  PosToko.iss          installer Inno Setup
+  skrip/               Pasang-ServerToko.ps1, Pasang-Kasir.ps1, Atur-IpLan.ps1, Cadangkan.ps1
+docs/PANDUAN-PASANG-KUPANG.md   langkah pasang komputer depan & belakang + daftar uji
+.github/workflows/build-exe.yml tes (Ubuntu + PostgreSQL 18) lalu .exe + installer (Windows)
 ```
-
-| Bagian | Status |
-|---|---|
-| Database lengkap + posting stok, HPP, multi-satuan, harga cabang/bertingkat, mutasi | ✅ diuji |
-| Sinkron toko ↔ VPS | ✅ diuji (`uji_sinkron.py`), versi C# di `PosToko.Sync` |
-| Kasir: scan, F3 qty, F9 satuan, Del, F12 bayar, simpan, struk, laci | ✅ ditulis |
-| Back office: menu samping + Barang & Harga | ✅ ditulis |
-| Kasir: login & buka shift, F2 cari, tunda, diskon PIN SPV, retur, tutup shift | ⏳ berikutnya |
-| Back office: form barang, faktur, penerimaan, mutasi, opname, laporan & laba rugi, user | ⏳ berikutnya |
-| Mode TOKO/PUSAT di back office + user `app_bo_toko` tanpa akses HPP/laba | ⏳ berikutnya |
-| Installer + update otomatis (Velopack) | ⏳ berikutnya |
-
-> Kode C# ditulis tanpa di-compile di lingkungan pembuatnya. Bagian database & sinkron sudah benar-benar
-> dijalankan. Jika `dotnet build` pertama kali memunculkan error kecil, perbaiki sesuai pesannya.
 
 ---
 
@@ -162,6 +197,7 @@ psql -d postoko -f database/02_functions.sql
 psql -d postoko -f database/03_roles.sql
 psql -d postoko -f database/04_seed_referensi.sql
 psql -d postoko -f database/05_seed_pusat.sql
+psql -d postoko -f database/05b_contoh_barang.sql
 psql -d postoko -v cabang=BTN -f database/06_contoh_saldo_awal_toko.sql
 psql -d postoko -v cabang=KPG -f database/06_contoh_saldo_awal_toko.sql
 ```
@@ -182,22 +218,27 @@ python3 database/uji_sinkron.py
 
 ### A8. Build & tes kode
 ```bash
-dotnet build PosToko.slnx
-dotnet test
+dotnet build PosToko.slnx          # SEMUA proyek, termasuk Kasir & BackOffice (WPF bisa di-compile di Mac)
+export POSTOKO_TEST_PG="Host=localhost;Port=5432;Username=$(whoami);Password="
+dotnet test PosToko.slnx
 ```
-Semua tes harus **Passed**. Kalau `dotnet build` gagal di proyek Kasir/BackOffice tapi Core/Data/Sync berhasil,
-tidak masalah — buat .exe-nya lewat GitHub (Tutorial B, cara 1).
+Semua tes harus **Passed**: ±40 tes Core (hitungan nota, PPN, diskon, PIN, struk) dan tes integrasi yang
+membuat database PostgreSQL sementara lalu menjalankan alur kasir, back office toko & pusat, hak akses HPP,
+dan **sinkron 3 database** (VPS, Betun, Kupang). Tanpa PostgreSQL, tes integrasi otomatis *Skipped*.
+`POSTOKO_TEST_PG` = koneksi user admin PostgreSQL (Postgres.app: user Mac Anda tanpa password).
 
 Coba jalankan layanan sinkron di Mac (berjalan sebagai aplikasi console):
 ```bash
 dotnet run --project src/PosToko.Sync
 ```
-(Isi dulu `src/PosToko.Sync/appsettings.json` → `Lokal` dan `Pusat`. Untuk coba-coba boleh dua database di Mac.)
+(Isi dulu `src/PosToko.Sync/appsettings.json` → `Lokal` dan `Pusat`. Untuk coba-coba boleh dua database di Mac.
+`dotnet run --project src/PosToko.Sync -- sekali` = satu putaran lalu keluar.)
 
 ### A9. Mencoba tampilan Kasir & Back Office (butuh Windows)
 Pilih salah satu:
 * **Parallels Desktop** di Mac (berbayar, ada trial) → pasang Windows 11 (ARM). Aplikasi `.exe` x64 tetap berjalan.
-  Di dalam Windows: pasang PostgreSQL untuk Windows, jalankan langkah A6 di sana, lalu jalankan `Kasir.exe`.
+  Di dalam Windows: jalankan installer seperti komputer belakang toko (docs/PANDUAN-PASANG-KUPANG.md) — kasir & back office
+  boleh di satu komputer untuk mencoba (isi `Host=localhost` di `Kasir\appsettings.Local.json`).
 * **PC Windows** di toko/kantor → kirim .exe hasil Tutorial B, coba di sana (bisa diremote dengan AnyDesk).
 
 ### A10. Alur kerja sehari-hari saat develop
@@ -208,170 +249,116 @@ ubah kode di Mac → dotnet test → git add . → git commit -m "pesan" → git
 
 ---
 
-## Tutorial B — Membuat file .exe
+## Tutorial B — Membuat .exe & installer
 
-Hasil akhirnya satu zip berisi:
+Hasil akhirnya:
 ```
-Kasir/Kasir.exe            + appsettings.json
-BackOffice/BackOffice.exe  + appsettings.json
-Sync/PosToko.Sync.exe      + appsettings.json
-database/*.sql
+PosToko-Setup-x.y.z.exe        installer untuk semua komputer (pilih: BELAKANG / DEPAN / PUSAT)
+PosToko-win-x64-x.y.z.zip      isi yang sama tanpa installer:
+  Kasir/Kasir.exe  BackOffice/BackOffice.exe  Sync/PosToko.Sync.exe  database/*.sql  skrip/*.ps1  docs/
 ```
-Setiap .exe sudah **membawa .NET di dalamnya** (self-contained) → komputer toko **tidak perlu install apa-apa**.
+Setiap .exe sudah **membawa .NET di dalamnya** (self-contained) → komputer toko **tidak perlu install .NET**.
 
 ### Cara 1 (disarankan): otomatis di GitHub
 1. Push kode ke branch `main` (`git push`).
-2. Buka https://github.com/dtaolin01/posNTT → tab **Actions** → klik proses **Build EXE** paling atas.
-3. Tunggu sampai centang hijau (±5–10 menit).
-4. Gulir ke bawah, bagian **Artifacts** → unduh **PosToko-win-x64** → ekstrak.
-
-Bisa juga dijalankan manual: tab Actions → **Build EXE** → tombol **Run workflow**.
+2. Buka https://github.com/dtaolin01/posNTT → tab **Actions** → **Build EXE** paling atas.
+3. Job **tes** (Ubuntu + PostgreSQL 18) harus hijau dulu, lalu job **windows** membuat .exe & installer (±10 menit).
+4. Gulir ke bawah, bagian **Artifacts** → unduh **PosToko-x.y.z** → ekstrak.
 
 **Membuat versi resmi (Release):**
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
-Zip-nya otomatis muncul di halaman **Releases** repo dengan nama versi tersebut. Naikkan angka versi
-setiap rilis (v0.1.1, v0.2.0, …) supaya mudah dilacak toko mana memakai versi apa.
+Installer & zip otomatis muncul di halaman **Releases**. Naikkan angka versi setiap rilis.
 
 ### Cara 2: dari Terminal Mac
 ```bash
-dotnet publish src/PosToko.Kasir      -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/Kasir
-dotnet publish src/PosToko.BackOffice -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/BackOffice
-dotnet publish src/PosToko.Sync       -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/Sync
+for p in Kasir BackOffice Sync; do
+  dotnet publish src/PosToko.$p -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true \
+    -p:IncludeNativeLibrariesForSelfExtract=true -o publish/$p
+done
 ```
-Hasil ada di folder `publish/`. Jika proyek WPF gagal di-publish dari Mac, pakai Cara 1.
+Hasil di `publish/`. Installer (Inno Setup) hanya bisa dibuat di Windows — pakai Cara 1.
+
+### Memperbarui versi di toko
+Jalankan installer versi baru di komputer yang sama → pilih jenis yang sama. Konfigurasi (`appsettings.Local.json`),
+database, dan backup **tidak ditimpa**. Layanan Sync dihentikan & dijalankan lagi otomatis. Jika ada perubahan
+database di versi baru, catatan rilis akan menyebut file SQL yang perlu dijalankan.
 
 ### Saat .exe pertama kali dibuka di Windows
-Muncul layar biru **"Windows protected your PC"** karena aplikasinya belum ditandatangani (code signing).
+Muncul **"Windows protected your PC"** karena aplikasinya belum ditandatangani (code signing).
 Klik **More info → Run anyway**. Ini normal untuk aplikasi buatan sendiri.
 
 ---
 
-## Tutorial C — Pemasangan di VPS, toko, dan Surabaya
+## Tutorial C — Pemasangan VPS, toko, dan Surabaya
 
-Urutan pemasangan: **C1 VPS → C2 server toko → C3 Sync → C4 kasir → C5 BO toko → C6 BO Surabaya → C7 backup**.
+Urutan yang direncanakan: **Kupang dulu (masa uji tanpa VPS)** → VPS → Surabaya → Betun.
 
-### C1. VPS (Ubuntu 24.04)
-1. Masuk ke VPS dari Terminal Mac: `ssh root@IP-VPS`
-2. Pasang PostgreSQL:
+### C0. Toko (komputer depan & belakang)
+Ikuti **[docs/PANDUAN-PASANG-KUPANG.md](docs/PANDUAN-PASANG-KUPANG.md)**. Ringkasnya, di komputer belakang
+installer menjalankan `skrip/Pasang-ServerToko.ps1` (PostgreSQL 18, database, password acak, firewall LAN, NTP, Sync,
+backup), dan di komputer depan `skrip/Pasang-Kasir.ps1`. IP kabel LAN diatur `skrip/Atur-IpLan.ps1`
+(belakang `192.168.10.1`, depan `192.168.10.2`, tanpa gateway).
+
+### C1. VPS (Ubuntu 26.04 / 24.04)
+1. Masuk ke VPS: `ssh root@IP-VPS`
+2. Pasang PostgreSQL 18 dari repo resmi PostgreSQL:
    ```bash
-   apt update && apt upgrade -y
-   apt install -y postgresql ufw
+   apt update && apt install -y curl ca-certificates ufw
+   install -d /usr/share/postgresql-common/pgdg
+   curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
+   . /etc/os-release
+   echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" \
+     > /etc/apt/sources.list.d/pgdg.list
+   apt update && apt install -y postgresql-18
    ```
-3. Kirim file SQL dari Mac (jalankan di Terminal **Mac**, bukan di VPS):
-   ```bash
-   scp -r database root@IP-VPS:/root/
-   ```
-4. Buat database & isi (di VPS):
+3. Kirim file SQL dari Mac (di Terminal **Mac**): `scp -r database root@IP-VPS:/root/`
+4. Buat database (di VPS):
    ```bash
    sudo -u postgres createdb postoko
    cd /root/database
-   for f in 01_schema.sql 02_functions.sql 03_roles.sql 04_seed_referensi.sql 05_seed_pusat.sql; do
+   for f in 01_schema.sql 02_functions.sql 03_roles.sql 04_seed_referensi.sql; do
      sudo -u postgres psql -d postoko -v ON_ERROR_STOP=1 -f $f; done
+   sudo -u postgres psql -d postoko -v cabang=PST -f 07_identitas_server.sql
    ```
-5. **Ganti password** user database (simpan di tempat aman):
+   * **Kupang sudah dipakai lebih dulu (masa uji)** → JANGAN jalankan 05; master dikirim dari Kupang dengan
+     `PosToko.Sync.exe kirim-master` (PANDUAN bagian 7).
+   * **VPS sebagai sumber master sejak awal** → jalankan juga `05_seed_pusat.sql` (dan `05b_contoh_barang.sql` bila mau contoh).
+5. **Password** user database (simpan di tempat aman):
    ```bash
    sudo -u postgres psql -c "ALTER ROLE app_sync PASSWORD 'password-panjang-1'"
    sudo -u postgres psql -c "ALTER ROLE app_backoffice PASSWORD 'password-panjang-2'"
-   sudo -u postgres psql -c "ALTER ROLE app_kasir NOLOGIN"     # kasir tidak pernah ke VPS
+   sudo -u postgres psql -c "ALTER ROLE app_kasir NOLOGIN"       # kasir tidak pernah ke VPS
+   sudo -u postgres psql -c "ALTER ROLE app_bo_toko NOLOGIN"     # BO toko memakai server toko
    ```
-6. Izinkan koneksi dari luar. Edit `/etc/postgresql/16/main/postgresql.conf` (angka 16 sesuai versi):
-   `listen_addresses = '*'` (SSL sudah aktif bawaan Ubuntu).
-   Tambahkan di akhir `/etc/postgresql/16/main/pg_hba.conf` (ganti dengan IP publik toko & kantor):
+6. Izinkan koneksi dari luar. `/etc/postgresql/18/main/postgresql.conf`: `listen_addresses = '*'` (SSL aktif bawaan).
+   Tambahkan di akhir `/etc/postgresql/18/main/pg_hba.conf`:
    ```
-   hostssl postoko app_sync        IP-BETUN/32     scram-sha-256
-   hostssl postoko app_sync        IP-KUPANG/32    scram-sha-256
-   hostssl postoko app_backoffice  IP-SURABAYA/32  scram-sha-256
+   hostssl postoko app_sync        0.0.0.0/0        scram-sha-256    # toko (IP internet toko berubah-ubah)
+   hostssl postoko app_backoffice  IP-SURABAYA/32   scram-sha-256
    ```
-   Jika IP toko/kantor berubah-ubah, pakai `0.0.0.0/0` **hanya** dengan password yang sangat panjang + fail2ban.
-7. Firewall:
+   Jika IP toko tetap, ganti `0.0.0.0/0` dengan IP-nya. Dengan `0.0.0.0/0` pastikan password sangat panjang + fail2ban.
+7. Firewall & restart:
    ```bash
    ufw allow OpenSSH
-   ufw allow from IP-BETUN to any port 5432
-   ufw allow from IP-KUPANG to any port 5432
-   ufw allow from IP-SURABAYA to any port 5432
+   ufw allow 5432/tcp
    ufw enable
    systemctl restart postgresql
    ```
 
-### C2. Server toko (PC belakang Betun / Kupang, Windows)
-1. **IP tetap**: Settings → Network → Ethernet → Edit IP → Manual, mis. `192.168.1.10`.
-2. Pasang **PostgreSQL untuk Windows** (installer EDB, https://www.postgresql.org/download/windows/).
-   Password user `postgres` **hanya dipegang owner**.
-3. Salin folder `database` ke `C:\PosToko\database`. Buka **SQL Shell (psql)** dari menu Start, lalu:
-   ```
-   CREATE DATABASE postoko;
-   \c postoko
-   \i 'C:/PosToko/database/01_schema.sql'
-   \i 'C:/PosToko/database/02_functions.sql'
-   \i 'C:/PosToko/database/03_roles.sql'
-   \i 'C:/PosToko/database/04_seed_referensi.sql'
-   ALTER ROLE app_kasir PASSWORD 'password-kasir';
-   ALTER ROLE app_backoffice PASSWORD 'password-bo-toko';
-   ALTER ROLE app_sync PASSWORD 'password-sync-lokal';
-   ```
-   (**Jangan** jalankan `05_seed_pusat.sql` di toko — data master datang dari VPS lewat sinkron.)
-4. Izinkan PC kasir terhubung. Edit `C:\Program Files\PostgreSQL\<versi>\data\postgresql.conf`:
-   `listen_addresses = '*'`. Tambahkan di `pg_hba.conf`:
-   ```
-   host  postoko  app_kasir,app_backoffice  192.168.1.0/24  scram-sha-256
-   ```
-   Restart: Start → Services → **postgresql-x64-…** → Restart.
-5. Windows Firewall → Inbound Rules → New Rule → Port TCP 5432 → Allow → Scope: hanya `192.168.1.0/24`.
-6. Pasang **UPS**. Settings → Windows Update → **Active hours** = jam buka toko (supaya tidak restart sendiri).
-7. Akun Windows untuk staf dibuat sebagai **Standard user** (bukan Administrator).
-
-### C3. Layanan sinkron (PC belakang)
-1. Salin folder `Sync` hasil Tutorial B ke `C:\PosToko\Sync`.
-2. Edit `C:\PosToko\Sync\appsettings.json`:
+### C2. Surabaya (BO Pusat)
+1. Jalankan installer → **"Kantor Pusat Surabaya"**.
+2. Buat `C:\PosToko\BackOffice\appsettings.Local.json` (contoh lengkap: `appsettings.Pusat.contoh.json`):
    ```json
-   "KodeCabang": "BTN",
-   "Lokal": "Host=localhost;Port=5432;Database=postoko;Username=app_sync;Password=password-sync-lokal",
-   "Pusat": "Host=IP-VPS;Port=5432;Database=postoko;Username=app_sync;Password=password-panjang-1;SSL Mode=Require;Trust Server Certificate=true"
+   { "Mode": "PUSAT",
+     "Database": { "ConnectionString": "Host=IP-VPS;Port=5432;Database=postoko;Username=app_backoffice;Password=password-panjang-2;SSL Mode=Require;Trust Server Certificate=true;Timeout=10" } }
    ```
-3. Coba jalankan sekali: klik dua kali `PosToko.Sync.exe`. Harus muncul `Sinkron: terima ... baris`
-   (data master turun dari VPS). Tutup jendelanya.
-4. Pasang sebagai Windows Service — buka **Command Prompt (Run as administrator)**:
-   ```
-   sc create PosTokoSync binPath= "C:\PosToko\Sync\PosToko.Sync.exe" start= auto
-   sc failure PosTokoSync reset= 0 actions= restart/60000
-   sc start PosTokoSync
-   ```
-5. **Stok awal**: setelah data master turun, isi stok awal (sementara pakai contoh `06_contoh_saldo_awal_toko.sql`
-   atau input lewat opname; fitur impor dari POSX/Excel menyusul).
+3. Login **owner**. Pastikan IP internet kantor diizinkan di VPS (C1 langkah 6).
 
-### C4. PC kasir (PC depan)
-1. Salin folder `Kasir` ke `C:\PosToko\Kasir`.
-2. Ambil ID toko — di PC belakang, buka SQL Shell:
-   ```sql
-   SELECT c.id AS cabang_id, g.id AS gudang_id, t.id AS terminal_id
-     FROM pos.cabang c JOIN pos.gudang g ON g.cabang_id = c.id JOIN pos.terminal t ON t.cabang_id = c.id
-    WHERE c.kode = 'BTN';
-   ```
-3. Edit `C:\PosToko\Kasir\appsettings.json`:
-   * `ConnectionString` → `Host=192.168.1.10;...;Username=app_kasir;Password=password-kasir;Search Path=pos`
-   * `Toko` → isi `CabangId`, `GudangId`, `TerminalId` dari langkah 2, `CabangKode` = `BTN`, `TerminalKode` = `T01`
-   * `Kop` → nama toko, alamat, telp, NPWP
-   * `Printer` → `NamaPrinterStruk` **persis sama** dengan nama di Control Panel → Devices and Printers;
-     `Kertas80mm` = `true` (80 mm) atau `false` (58 mm)
-4. Klik kanan `Kasir.exe` → Send to → Desktop (create shortcut). Ganti nama shortcut jadi "Kasir".
-5. Scanner barcode cukup dicolok (mode keyboard). Laci uang dicolok ke port RJ11 di printer struk.
-
-### C5. Back office toko (PC belakang)
-1. Salin folder `BackOffice` ke `C:\PosToko\BackOffice`.
-2. Edit `appsettings.json` → `Host=localhost` (server ada di PC yang sama), `Username=app_backoffice`.
-3. Buat shortcut di desktop.
-   (Mode TOKO & pembatasan HPP/laba di sisi database: ⏳ versi berikutnya.)
-
-### C6. Back office Surabaya
-1. Salin folder `BackOffice` ke PC kantor.
-2. Edit `appsettings.json` → `Host=IP-VPS`, `Username=app_backoffice`, password VPS, `SSL Mode=Require`.
-3. Buat shortcut. Pastikan IP internet kantor sudah diizinkan di VPS (C1 langkah 6–7).
-
-### C7. Backup harian ke Synology
-Di VPS, buat backup otomatis setiap jam 02.00:
+### C3. Backup harian VPS ke Synology
+Di VPS, backup otomatis setiap jam 02.00:
 ```bash
 mkdir -p /var/backups/postoko
 crontab -e
@@ -382,90 +369,92 @@ Di Synology: **Control Panel → Task Scheduler → Create → Scheduled Task �
 ```bash
 rsync -az -e "ssh -i /volume1/homes/admin/.ssh/id_vps" root@IP-VPS:/var/backups/postoko/ /volume1/Backup/postoko/
 ```
-(Buat kunci SSH di Synology sekali, lalu salin kunci publiknya ke `/root/.ssh/authorized_keys` di VPS.)
-Cara memulihkan: `pg_restore -d postoko_baru postoko-2026-12-01.dump`.
+Memulihkan: `pg_restore -d postoko_baru postoko-2026-12-01.dump`.
+Server toko juga punya backup harian sendiri (`C:\PosToko\backup`, jam 21.00).
 
 ---
 
 ## Tutorial D — Cara memakai aplikasi
 
-Tanda: ✅ sudah ada di versi ini · ⏳ sudah dirancang di mockup, menyusul.
-
 ### D1. Kasir — tombol
 
-| Tombol | Fungsi | |
-|---|---|---|
-| Scan / ketik kode + **Enter** | Tambah barang. Scan barcode **karton** → otomatis 1 CRT; barcode **kaleng** → 1 KLG | ✅ |
-| `3*kode` + Enter | Tambah langsung 3 | ✅ |
-| **↑ / ↓** | Pilih baris | ✅ |
-| Ketik angka lalu **F3** | Ubah jumlah baris terpilih | ✅ |
-| **F9** | Ganti satuan baris terpilih (KLG → CRT → DZ → KLG); harga ikut berubah | ✅ |
-| **Del** | Hapus baris terpilih | ✅ |
-| **F12** | Bayar | ✅ |
-| **F2** | Cari barang berdasarkan nama | ⏳ |
-| **F4** | Diskon (butuh PIN supervisor) | ⏳ |
-| **F5 / F6** | Tunda nota / panggil nota | ⏳ |
-| **F7** | Pilih pelanggan (harga ikut level: Eceran / Grosir) | ⏳ |
-| **F8** | Retur | ⏳ |
-| **F11** | Tutup shift | ⏳ |
+| Tombol | Fungsi |
+|---|---|
+| Scan / ketik kode + **Enter** | tambah barang. Barcode **karton** → 1 CRT; barcode **kaleng** → 1 KLG |
+| `3*kode` + Enter | tambah langsung 3 |
+| **Enter** di kolom kosong | bayar (sama dengan F12) |
+| **↑ / ↓** | pilih baris |
+| **F2** | cari barang dengan nama: ↑↓ pilih barang, ←→ pilih satuan, ketik jumlah, Enter |
+| ketik angka lalu **F3** | ubah jumlah baris terpilih |
+| **F9** | ganti satuan baris (KLG → CRT → DZ); harga ikut berubah |
+| **F4** | diskon baris: `5000`, `10%`, atau `3%+1%` (kasir butuh PIN supervisor) |
+| **Del** | hapus baris (kasir butuh PIN supervisor) |
+| **F5 / F6** | tunda nota / panggil nota tunda |
+| **F7** | pilih / daftarkan pelanggan → harga ikut level (Eceran / Grosir A / Grosir B) |
+| **F8** | retur: ketik nomor nota dari struk, isi qty yang dikembalikan |
+| **F11** | tutup shift |
+| **F12** | bayar |
+| **Ctrl+P** | cetak ulang struk (kosong = nota terakhir) |
+| **Ctrl+K** | kas laci masuk/keluar (bensin, bongkar muat, ...) |
+| **Ctrl+L** | buka laci tanpa transaksi (tercatat di log) |
+| **Esc** | kosongkan kolom scan |
 
-Di layar bayar: **F1** Tunai · **F2** Debit · **F3** Kartu Kredit · **F4** QRIS · **F5** Transfer ·
-ketik jumlah uang · **Enter** selesai (kosongkan lalu Enter = uang pas) · **Esc** kembali.
+Layar bayar: **F1** Tunai · **F2** Debit · **F3** Kartu Kredit · **F4** QRIS · **F5** Transfer · **F6** Kredit (piutang) ·
+ketik jumlah + **Enter** = tambah pembayaran · **Enter** di kolom kosong = uang pas / selesai · **Del** hapus pembayaran
+terakhir · **Esc** kembali. Non-tunai tidak bisa melebihi total (tidak ada kembalian dari kartu/QRIS).
 
 ### D2. Kasir — contoh transaksi
-1. ⏳ Buka Kasir → login → isi modal awal laci → **Buka Shift**. *(versi ini langsung masuk layar jualan)*
-2. Scan barcode **karton** cat tembok → masuk **1 CRT Rp 375.000**.
-3. Scan barcode **kaleng** cat yang sama → baris baru **1 KLG Rp 95.000**.
-4. Scan kuas → ketik `2` → **F3** → jumlah kuas jadi 2.
-5. Salah satuan? Pilih barisnya dengan ↑/↓ → **F9** sampai satuan benar.
-6. **F12** → ketik `600000` → lihat kembalian → **Enter**.
-7. Struk tercetak, laci terbuka, layar kosong siap pelanggan berikutnya. Nomor nota tampil di bawah layar.
-8. ⏳ Akhir shift: **F11** → hitung uang per pecahan → sistem menunjukkan selisih → **Tutup Shift**.
+1. Buka Kasir → pilih user → PIN → shift → modal awal laci → **Buka Shift**.
+2. Scan barcode **karton** cat tembok → **1 CRT Rp 375.000**; scan barcode **kaleng** → **1 KLG Rp 95.000**.
+3. Scan kuas → ketik `2` → **F3**.
+4. **F12** → ketik `600000` → **Enter** → **Enter** → struk tercetak, laci terbuka, kembalian Rp 32.000.
+5. Akhir shift: **F11** → isi jumlah lembar tiap pecahan → selisih tampil → **Tutup Shift & Keluar** → laporan shift tercetak.
 
 **Pesan yang mungkin muncul**
 
 | Pesan | Artinya | Yang dilakukan |
 |---|---|---|
-| *Stok tidak cukup untuk ...* | stok di sistem kurang | cek fisik barang; jika ada, lapor admin untuk opname |
-| *... belum punya harga jual* | harga satuan itu belum diisi | minta Surabaya mengisi harga |
-| *Harga ... di bawah modal* | harga jual < HPP | minta Surabaya memeriksa harga |
-| *Pembayaran kurang ...* | uang kurang dari total | tambah jumlah bayar |
-| *Nota ... TERSIMPAN, tapi struk gagal dicetak* | transaksi sudah masuk, printer bermasalah | cek kertas/kabel printer; jangan input ulang notanya |
+| *Stok tidak cukup untuk ...* | stok di sistem kurang | cek fisik; jika ada, minta admin opname |
+| *... belum punya harga jual* | harga satuan/level itu belum diisi | minta Pusat mengisi harga |
+| *Harga ... di bawah modal (HPP)* | harga jual (tanpa PPN) < HPP | periksa harga / diskon |
+| *Melebihi limit kredit pelanggan* | piutang + nota ini > limit | bayar sebagian / minta Owner menaikkan limit |
+| *Nota ... tersimpan TAPI struk gagal dicetak* | transaksi sudah masuk | cek printer, lalu **Ctrl+P**; jangan input ulang |
 
 ### D3. Back office toko (Betun / Kupang)
 
-| Pekerjaan | Kapan | Langkah singkat | |
-|---|---|---|---|
-| Lihat barang, harga & stok | kapan saja | menu **Barang & Harga** → cari → kolom stok per cabang | ✅ |
-| Faktur grosir | ada pembeli grosir | **Faktur Penjualan** → pilih pelanggan (F2) → isi barang, pilih satuan per baris (F9) → **Simpan F10** → cetak faktur + surat jalan | ⏳ |
-| Terima pembayaran piutang | pelanggan bayar | **Terima Pembayaran** → pilih pelanggan → centang faktur → jumlah → cetak kwitansi | ⏳ |
-| Penerimaan barang | barang supplier datang | **Penerimaan Barang** → ambil dari PO → isi jumlah diterima per baris → **Simpan** → stok bertambah | ⏳ |
-| Kirim mutasi ke cabang lain | kirim barang | **Mutasi** → tujuan, barang, satuan, jumlah, truk & sopir → **Kirim** → cetak surat jalan mutasi | ⏳ |
-| Terima mutasi | barang dari cabang lain sampai | **Mutasi** → pilih mutasi berstatus Dikirim → isi jumlah diterima (catat selisih) → **Konfirmasi Terima** | ⏳ |
-| Stok opname | bulanan | **Stok Opname** → cetak lembar hitung → isi hitungan (boleh CRT + KLG) → **Ajukan ke Owner** | ⏳ |
-| Kas keluar (biaya) | ada pengeluaran | **Kas Masuk/Keluar** → pilih kategori biaya (gaji, listrik, transport…) | ⏳ |
+| Pekerjaan | Langkah singkat |
+|---|---|
+| Lihat barang, harga & stok | **Barang & Harga** / **Stok & Kartu Stok** |
+| Faktur grosir | **Faktur Penjualan** → F2 pelanggan → ketik kode + Enter → ubah satuan/qty/harga/disc di tabel → **F10** → cetak faktur + surat jalan |
+| Batal / cetak ulang faktur | **Faktur Penjualan → Daftar** → pilih → *Lihat / Cetak* atau *Batalkan* |
+| Terima pembayaran piutang | **Pelanggan & Piutang** → pilih pelanggan → **Terima Pembayaran** → kwitansi |
+| Penerimaan barang | **Penerimaan Barang** → pilih PO → isi kolom *Terima* → **F10** → bukti terima |
+| Kirim mutasi | **Mutasi → + Mutasi Keluar Baru** → tujuan, barang, satuan, qty, truk & sopir → **Kirim Sekarang** → surat jalan |
+| Terima mutasi | **Mutasi** → pilih yang *Dikirim* ke cabang ini → **Konfirmasi Terima** → isi jumlah datang & keterangan selisih |
+| Stok opname | **Stok Opname → + Opname Baru** → *Cetak Lembar Hitung* → isi *Hitung fisik* (`11 CRT + 1 KLG`) → **Ajukan ke Owner** → setelah disetujui & sinkron, stok berubah otomatis |
+| Biaya | **Kas Masuk / Keluar** → kategori → jumlah → Simpan |
+| Laporan | **Laporan** → Harian / Penjualan per Barang / Shift & Selisih / Umur Piutang / Stok → Cetak / CSV |
 
-### D4. Back office Surabaya (pusat)
+### D4. Back office Surabaya (Pusat)
 
-| Pekerjaan | Langkah singkat | |
-|---|---|---|
-| Tambah barang baru | **Barang & Harga → + Barang Baru** → kode, nama, satuan dasar → tab Satuan & Harga: tambah CRT/DZ + isi + barcode + harga Eceran/Grosir A/B → **Simpan** | ⏳ |
-| Ubah harga | buka barang → ubah harga → Simpan. **Sampai ke kasir toko ±15 detik** setelah sinkron (selama internet toko nyala) | ⏳ |
-| Harga khusus Kupang | buka barang → *Harga khusus cabang* → Kupang, level, satuan, harga | ⏳ |
-| Harga bertingkat | buka barang → *Harga bertingkat* → mis. beli ≥ 6 KLG = Rp 92.000/KLG | ⏳ |
-| PO ke supplier | **Pesanan Beli** → supplier, cabang tujuan, barang → cetak/kirim PO | ⏳ |
-| Setujui opname | **Stok Opname** → pilih yang diajukan → periksa selisih → **Posting** | ⏳ |
-| Laporan & laba rugi | **Laporan** → pilih jenis → periode → cabang (atau semua) → Tampilkan → PDF/Excel | ⏳ |
-| User & hak akses | **User & Hak Akses** → tambah user → peran → cabang | ⏳ |
-| Pantau sinkron | **Beranda** → tabel *Per cabang hari ini* → jam sinkron terakhir tiap toko | ⏳ |
+| Pekerjaan | Langkah singkat |
+|---|---|
+| Barang baru / ubah | **Barang & Harga → + Barang Baru** → Info, Satuan & Harga (CRT isi 4, barcode, Eceran/Grosir A/B), Harga Cabang & Bertingkat → **F10** |
+| Harga sampai ke kasir | ±15 detik setelah sinkron toko berjalan (selama internet toko nyala) |
+| PO ke supplier | **Pesanan Beli (PO)** → cabang tujuan, supplier → barang, satuan beli, qty, harga → **F10** → cetak PO |
+| Hutang | **Supplier & Hutang** → pilih supplier → **Bayar Hutang** |
+| Opname | **Stok Opname** → pilih yang *DIAJUKAN* → periksa nilai selisih → **Setujui** / **Tolak** |
+| Laba rugi | **Laporan → Laba Rugi** → periode → cabang (bar atas) atau semua |
+| User & hak akses | **User & Hak Akses** → user, PIN, peran, cabang; matriks YA / SPV / TIDAK |
+| Pantau toko | **Beranda** → *Per cabang hari ini* → kolom *Data terakhir masuk* |
 
 ### D5. Rutinitas yang disarankan
 
 | Kapan | Toko | Surabaya |
 |---|---|---|
-| Setiap hari | buka shift → jualan → tutup shift → setor uang | cek omzet & status sinkron Betun/Kupang |
-| Setiap minggu | terima barang, catat biaya | cek jatuh tempo piutang & hutang, stok menipis → buat PO |
-| Setiap bulan | hitung stok opname | posting opname, lihat laba rugi per cabang, cek file backup di Synology |
+| Setiap hari | buka shift → jualan → tutup shift → setor | cek omzet & data masuk Betun/Kupang |
+| Setiap minggu | terima barang, catat biaya, salin backup ke flashdisk | cek jatuh tempo piutang & hutang, stok menipis → PO |
+| Setiap bulan | stok opname | setujui opname, laba rugi per cabang, cek backup Synology |
 
 ---
 
@@ -473,12 +462,13 @@ ketik jumlah uang · **Enter** selesai (kosongkan lalu Enter = uang pas) · **Es
 
 | Masalah | Penyebab umum | Solusi |
 |---|---|---|
-| Kasir: *gagal dibuka / tidak bisa konek* | PC belakang mati, IP berubah, firewall | nyalakan PC belakang; cek IP masih `192.168.1.10`; cek aturan firewall port 5432 |
-| Data toko tidak muncul di Surabaya | internet toko putus / layanan Sync berhenti | di PC belakang: Start → **Services** → *PosTokoSync* → Start. Data yang tertunda terkirim otomatis |
-| Harga baru belum muncul di kasir | sinkron belum jalan | tunggu ±15 detik; tutup & buka lagi Kasir |
-| Struk tidak keluar | nama printer di `appsettings.json` beda | samakan persis dengan nama di *Devices and Printers*; cek kertas |
+| Kasir tidak bisa konek | komputer belakang mati, kabel, IP | `ping 192.168.10.1` dari komputer depan; jalankan `skrip\Atur-IpLan.ps1`; Services → postgresql harus Running |
+| Data toko tidak muncul di Surabaya | internet toko putus / Sync berhenti | komputer belakang: Services → **PosToko Sync** → Start. Data tertunda terkirim otomatis. Cek: `C:\PosToko\Sync\PosToko.Sync.exe sekali` |
+| Harga baru belum muncul | sinkron belum jalan | tunggu ±15 detik; kasir login ulang |
+| Struk tidak keluar | nama printer beda | samakan `NamaPrinterStruk` di `Kasir\appsettings.Local.json` dengan nama di *Printers & scanners* |
+| *Akses ditolak database* di BO toko | menu/laporan khusus Pusat | normal: HPP & laba hanya di BO Pusat |
+| *Stok cabang KPG hanya boleh diubah dari server cabang KPG* | mencoba posting stok toko dari VPS | lakukan dari BO toko tersebut |
 | *Windows protected your PC* | .exe belum ditandatangani | More info → Run anyway |
-| Build gagal di Mac untuk Kasir/BackOffice | WPF butuh Windows | buat .exe lewat GitHub Actions (Tutorial B cara 1) |
 
 ---
 
@@ -486,12 +476,13 @@ ketik jumlah uang · **Enter** selesai (kosongkan lalu Enter = uang pas) · **Es
 
 Urutan membaca kode yang disarankan:
 1. `database/01_schema.sql` — tabel `barang`, `barang_satuan`, `harga_jual`, `stok`, `penjualan`.
-2. `database/02_functions.sql` — `fn_posting_stok` & `fn_selesaikan_penjualan` (jantung sistem).
-3. Jalankan `99_uji_coba.sql`, ubah angkanya, jalankan lagi.
-4. `src/PosToko.Core/Models/Nota.cs` + `tests/PosToko.Core.Tests/NotaTests.cs` — total & PPN.
+2. `database/02_functions.sql` — `fn_posting_stok` & `fn_selesaikan_penjualan` (jantung sistem), `fn_terima_dari_po`, opname & persetujuan.
+3. `database/03_roles.sql` — cara HPP disembunyikan dari toko: izin SELECT **per kolom** + fungsi `SECURITY DEFINER`.
+4. `src/PosToko.Core/Models/Nota.cs` + `tests/PosToko.Core.Tests` — total, PPN, diskon, pembulatan.
 5. `src/PosToko.Data/PenjualanRepository.cs` — nota disimpan dalam satu transaksi.
-6. `src/PosToko.Kasir/ViewModels/PenjualanViewModel.cs` — apa yang terjadi saat scan & tombol F.
-7. `src/PosToko.Sync/Sinkronisasi.cs` + `database/uji_sinkron.py` — cara data sampai ke Surabaya.
+6. `tests/PosToko.Data.Tests/KasirTests.cs` — membaca tes = membaca alur kasir dari awal sampai tutup shift.
+7. `src/PosToko.Kasir/ViewModels/PenjualanViewModel.cs` — apa yang terjadi saat scan & tombol F.
+8. `src/PosToko.Sync/Sinkronisasi.cs` + `tests/PosToko.Data.Tests/SinkronTests.cs` — cara data sampai ke Surabaya.
 
 ```mermaid
 erDiagram
@@ -504,14 +495,18 @@ erDiagram
   pelanggan ||--o{ penjualan : ""
   penjualan ||--o{ penjualan_detail : ""
   penjualan ||--o{ penjualan_bayar : ""
+  penjualan ||--o{ retur : ""
+  pesanan_beli ||--o{ pembelian : "PO -> penerimaan"
   supplier ||--o{ pembelian : ""
   pembelian ||--o{ pembelian_detail : ""
   mutasi ||--o{ mutasi_detail : ""
   mutasi ||--o| mutasi_terima : "dibuat penerima"
+  opname ||--o| persetujuan : "keputusan Owner"
   pembayaran ||--o{ pembayaran_alokasi : "lunasi faktur"
 ```
 
 Aturan emas:
 * **Stok selalu dalam satuan dasar.** 1 CRT = 4 KLG hanya konversi.
-* **Stok hanya berubah lewat `fn_posting_stok`** → kartu stok selalu cocok dengan saldo.
+* **Stok hanya berubah lewat `fn_posting_stok`**, dan hanya di server cabang pemiliknya → kartu stok selalu cocok dengan saldo.
 * **Tidak ada DELETE.** Data dihapus dengan mengisi `dihapus_pada`; nota dibatalkan dengan status `BATAL`.
+* **Struk & faktur dicetak dari data yang sudah tersimpan**, bukan dari layar → cetak ulang selalu sama.

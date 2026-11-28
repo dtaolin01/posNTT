@@ -1,60 +1,74 @@
-using System.IO;
 using System.Windows;
 using Microsoft.Extensions.Configuration;
+using PosToko.Core.Models;
 using PosToko.Data;
 using PosToko.Kasir.ViewModels;
-using PosToko.Printing;
+using PosToko.Ui;
 
 namespace PosToko.Kasir;
 
 /// <summary>
-/// Titik awal aplikasi kasir: baca appsettings.json, sambungkan database, buka jendela utama.
-/// Urutan yang direncanakan: LoginWindow (buka shift) -> MainWindow (jualan) -> TutupShiftWindow.
-/// Di kerangka ini LoginWindow belum dibuat: kasir & shift diisi contoh (lihat TODO).
+/// Titik awal aplikasi kasir:
+///   baca appsettings.json -> sambung ke server toko (PC belakang) -> Login &amp; Buka Shift -> Layar Penjualan
+///   -> Tutup Shift -> kembali ke Login (kasir berikutnya).
 /// </summary>
 public partial class App : Application
 {
-    public static Db Db { get; private set; } = null!;
-
     protected override async void OnStartup(StartupEventArgs e)
     {
+        Tema.PasangBudayaIndonesia();
         base.OnStartup(e);
-        try
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        DispatcherUnhandledException += (_, ex) =>
         {
-            var cfg = new ConfigurationBuilder()
-                .SetBasePath(AppContext.BaseDirectory)
-                .AddJsonFile("appsettings.json", optional: false)
-                .Build();
+            Dialog.Error(null, "Terjadi kesalahan tak terduga:\n\n" + ex.Exception.Message + "\n\nData yang sudah tersimpan aman.");
+            ex.Handled = true;
+        };
 
-            Db = new Db(cfg["Database:ConnectionString"]!);
-            var toko = new KonteksToko(
-                Guid.Parse(cfg["Toko:CabangId"]!), cfg["Toko:CabangKode"]!,
-                Guid.Parse(cfg["Toko:GudangId"]!), Guid.Parse(cfg["Toko:TerminalId"]!), cfg["Toko:TerminalKode"]!);
-            var kop = cfg.GetSection("Kop").Get<KopToko>()!;
-            var printer = cfg.GetSection("Printer").Get<PengaturanPrinter>()!;
+        KonteksKasir? k = null;
+        while (k is null)
+        {
+            try { k = await SiapkanAsync(); }
+            catch (Exception ex)
+            {
+                var pesan = "Aplikasi kasir belum bisa tersambung ke server toko (komputer belakang):\n\n" + ex.Message +
+                            "\n\nPeriksa: komputer belakang menyala, kabel LAN terpasang, dan isi appsettings.json.\n\nCoba lagi?";
+                if (!Dialog.Tanya(null, pesan, "Kasir")) { Shutdown(1); return; }
+            }
+        }
 
-            // TODO: ganti dengan hasil LoginWindow (pengguna & shift yang sedang buka)
-            var sesi = new SesiKasir(PenggunaId: null, NamaKasir: "Maria", ShiftId: null);
-
-            var vm = new PenjualanViewModel(new BarangRepository(Db), new PenjualanRepository(Db, toko), toko, sesi, kop, printer);
-            await vm.MuatBarangAsync();
+        while (true)
+        {
+            var login = new LoginWindow(k);
+            if (login.ShowDialog() != true || login.Sesi is null) break;
+            var vm = new PenjualanViewModel(k, login.Sesi);
+            try { await vm.MuatBarangAsync(); }
+            catch (Exception ex) { Dialog.Error(null, "Gagal memuat barang: " + ex.Message); continue; }
             var w = new MainWindow(vm);
             MainWindow = w;
-            w.Show();
+            vm.MulaiDengarHarga();
+            w.ShowDialog();
+            vm.BerhentiDengar();
+            if (!w.ShiftDitutup && !w.KeluarSaja) break;      // jendela ditutup paksa (Alt+F4) -> keluar aplikasi
+            if (w.KeluarSaja) break;
         }
-        catch (Exception ex)
-        {
-            MessageBox.Show("Aplikasi kasir gagal dibuka:\n\n" + ex.Message, "Kasir", MessageBoxButton.OK, MessageBoxImage.Error);
-            Shutdown(1);
-        }
+        Shutdown(0);
     }
-}
 
-public sealed record SesiKasir(Guid? PenggunaId, string NamaKasir, Guid? ShiftId);
-
-public sealed class PengaturanPrinter
-{
-    public string NamaPrinterStruk { get; set; } = "";
-    public bool Kertas80mm { get; set; } = true;
-    public bool BukaLaci { get; set; } = true;
+    private static async Task<KonteksKasir> SiapkanAsync()
+    {
+        var cfg = Konfigurasi.Muat();
+        var db = new Db(cfg["Database:ConnectionString"] ?? throw new AturanBisnisException("Database:ConnectionString kosong di appsettings.json"));
+        var toko = await new OrganisasiRepository(db).MuatTokoAsync(cfg["Toko:CabangKode"] ?? "", cfg["Toko:TerminalKode"] ?? "T01");
+        var p = await new PengaturanRepository(db).SemuaAsync(toko.CabangId);
+        var pkp = PengaturanRepository.Bool(p, "pkp", true);
+        return new KonteksKasir
+        {
+            Db = db, Toko = toko, Kop = KopDariPengaturan.Buat(p, toko.NamaCabang),
+            Printer = cfg.GetSection("Printer").Get<PengaturanPrinter>() ?? new PengaturanPrinter(),
+            PpnPersen = pkp ? PengaturanRepository.Angka(p, "ppn_persen", 11) : 0,
+            PembulatanKe = PengaturanRepository.Angka(p, "pembulatan_total", 0),
+            DaftarShift = cfg.GetSection("Shift").Get<List<string>>() is { Count: > 0 } s ? s : ["Shift 1 · 07.00 – 15.00", "Shift 2 · 15.00 – 22.00"],
+        };
+    }
 }

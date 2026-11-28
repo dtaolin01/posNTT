@@ -21,6 +21,8 @@ public sealed class Barang
     public string SatuanDasar { get; init; } = "";
     public bool KenaPpn { get; init; } = true;
     public decimal StokMinimum { get; init; }
+    public bool Aktif { get; init; } = true;
+    public string? Kategori { get; init; }
 
     public List<BarangSatuan> Satuan { get; init; } = new();
     public List<HargaJual> Harga { get; init; } = new();

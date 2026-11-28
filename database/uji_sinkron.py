@@ -72,8 +72,8 @@ def terima(toko_db, kode):
 for db in ['vps', 'btn', 'kpg']:
     subprocess.run(PSQL[:-2] + ['-q', '-c', f'DROP DATABASE IF EXISTS {db}', 'postgres'], capture_output=True)
     run('postgres', f'CREATE DATABASE {db}')
-    for f in ['01_schema.sql', '02_functions.sql', '04_seed_referensi.sql']: run(db, f=D + f)
-run('vps', f=D + '05_seed_pusat.sql')
+    for f in ['01_schema.sql', '02_functions.sql', '03_roles.sql', '04_seed_referensi.sql']: run(db, f=D + f)
+run('vps', f=D + '05_seed_pusat.sql'); run('vps', f=D + '05b_contoh_barang.sql')
 print('1. sinkron pertama: master turun ke toko'); terima('btn', 'BTN'); terima('kpg', 'KPG')
 run('btn', f=D + '06_contoh_saldo_awal_toko.sql', var='cabang=BTN')
 run('kpg', f=D + '06_contoh_saldo_awal_toko.sql', var='cabang=KPG')

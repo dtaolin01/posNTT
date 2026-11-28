@@ -1,47 +1,103 @@
-# Membuat file .exe Windows secara otomatis di server GitHub (Windows).
 # Jalan otomatis setiap push ke branch main, atau manual dari tab Actions > "Build EXE" > Run workflow.
-# Jika push tag (mis. v0.2.0), hasilnya juga dilampirkan ke halaman Releases.
+# 1. tes   : build seluruh solusi + tes otomatis di Ubuntu dengan PostgreSQL 18 sungguhan
+# 2. windows: publish Kasir / BackOffice / Sync (.exe mandiri) + installer PosToko-Setup-x.y.z.exe
+# Jika push tag (mis. v0.2.0), installer & zip juga dilampirkan ke halaman Releases.
 name: Build EXE
 
 on:
   push:
     branches: [main]
     tags: ['v*']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  tes:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      POSTOKO_TEST_PG: Host=localhost;Port=5432;Username=postgres;Password=postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build semua proyek (WPF ikut di-compile)
+        run: dotnet build PosToko.slnx -c Release
+      - name: Tes otomatis (unit + integrasi PostgreSQL + sinkron 3 database)
+        run: dotnet test PosToko.slnx -c Release --no-build --logger "console;verbosity=normal"
+      - name: Uji skrip SQL dengan psql
+        run: |
+          sudo apt-get install -y -q postgresql-client >/dev/null
+          export PGPASSWORD=postgres PGHOST=localhost PGUSER=postgres
+          createdb uji
+          for f in 01_schema.sql 02_functions.sql 03_roles.sql 04_seed_referensi.sql 05_seed_pusat.sql 05b_contoh_barang.sql; do
+            psql -q -v ON_ERROR_STOP=1 -d uji -f database/$f; done
+          psql -q -v ON_ERROR_STOP=1 -v cabang=BTN -d uji -f database/06_contoh_saldo_awal_toko.sql
+          psql -q -v ON_ERROR_STOP=1 -v cabang=KPG -d uji -f database/06_contoh_saldo_awal_toko.sql
+          psql -v ON_ERROR_STOP=1 -d uji -f database/99_uji_coba.sql | tail -3
+
+  windows:
+    needs: tes
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
 
-      - name: Tes otomatis
-        run: dotnet test tests/PosToko.Core.Tests -c Release
+      - name: Versi
+        id: versi
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { "0.2.$env:GITHUB_RUN_NUMBER" }
+          "versi=$v" >> $env:GITHUB_OUTPUT
 
       - name: Publish Kasir, BackOffice, Sync
         shell: pwsh
         run: |
-          $opsi = @('-c','Release','-r','win-x64','--self-contained','true','-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true')
+          $v = "${{ steps.versi.outputs.versi }}"
+          $opsi = @('-c','Release','-r','win-x64','--self-contained','true','-p:PublishSingleFile=true',
+                    '-p:IncludeNativeLibrariesForSelfExtract=true',"-p:Version=$v")
           dotnet publish src/PosToko.Kasir      @opsi -o publish/Kasir
           dotnet publish src/PosToko.BackOffice @opsi -o publish/BackOffice
           dotnet publish src/PosToko.Sync       @opsi -o publish/Sync
           Copy-Item -Recurse database publish/database
-          Compress-Archive -Path publish/* -DestinationPath PosToko-win-x64.zip
+          Copy-Item -Recurse installer/skrip publish/skrip
+          New-Item -ItemType Directory publish/docs | Out-Null
+          Copy-Item docs/*.md publish/docs/
+          Copy-Item README.md publish/docs/
+          Get-ChildItem publish -Recurse -Filter *.pdb | Remove-Item
+          Compress-Archive -Path publish/Kasir, publish/BackOffice, publish/Sync, publish/database, publish/skrip, publish/docs -DestinationPath "PosToko-win-x64-$v.zip"
+
+      - name: Buat installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress | Out-Null
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVersi=${{ steps.versi.outputs.versi }}" "/DSumber=..\publish" installer\PosToko.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC gagal" }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PosToko-win-x64
-          path: PosToko-win-x64.zip
+          name: PosToko-${{ steps.versi.outputs.versi }}
+          path: |
+            publish/installer/PosToko-Setup-*.exe
+            PosToko-win-x64-*.zip
 
       - name: Lampirkan ke Release (hanya saat push tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: PosToko-win-x64.zip
+          files: |
+            publish/installer/PosToko-Setup-*.exe
+            PosToko-win-x64-*.zip

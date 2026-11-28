@@ -1,4 +1,5 @@
-using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
@@ -13,70 +14,123 @@ public sealed class PengaturanSinkron
     public int UkuranBatch { get; set; } = 500;
 }
 
+public sealed record HasilSinkron(int Terima, int Kirim, int PersetujuanDiproses);
+
 /// <summary>
-/// Cara kerja sinkron (diuji dengan database/uji_sinkron.py — logikanya sama persis):
+/// Mesin sinkron toko ↔ VPS. Logikanya sama dengan database/uji_sinkron.py dan dites otomatis
+/// (tests/PosToko.Data.Tests/SinkronTests.cs) dengan 3 database: VPS, BTN, KPG.
 ///
 ///  ATURAN KEPEMILIKAN: setiap baris hanya diubah oleh cabang pemiliknya (kolom cabang_asal).
-///    - Data master (barang, harga, user, ...) milik 'PST' -> diubah dari back office yang tersambung ke VPS.
-///    - Transaksi (nota, stok, mutasi, ...) milik cabang yang membuatnya ('BTN', 'KPG').
+///    - Data master (barang, harga, user, hak akses, PO, persetujuan) milik 'PST' -> diubah dari BO Pusat.
+///    - Transaksi (nota, stok, mutasi, opname, ...) milik cabang yang membuatnya ('BTN', 'KPG').
 ///
 ///  KIRIM  (toko -> VPS)  : baris milik cabang ini yang rev-nya > rev terakhir yang sudah dikirim.
-///  TERIMA (VPS -> toko)  : data master + data antar-cabang (mutasi) milik cabang LAIN.
-///
-///  Penyalinan memakai INSERT ... ON CONFLICT DO UPDATE (upsert), jadi aman diulang
-///  kalau koneksi putus di tengah jalan.
+///  TERIMA (VPS -> toko)  : data master + data antar-cabang milik cabang LAIN (mutasi masuk, PO, persetujuan).
+///  Penyalinan memakai INSERT ... ON CONFLICT DO UPDATE (upsert), jadi aman diulang kalau koneksi putus.
 /// </summary>
-public sealed class SinkronWorker(IOptions<PengaturanSinkron> opsi, ILogger<SinkronWorker> log) : BackgroundService
+public sealed class MesinSinkron(PengaturanSinkron o, ILogger? log = null)
 {
+    private readonly ILogger _log = log ?? NullLogger.Instance;
+
     // Urutan PENTING: tabel induk dulu, baru anak (karena foreign key).
     public static readonly string[] Master =
     [
         "cabang", "gudang", "terminal", "kategori", "merek", "supplier", "barang", "barang_satuan",
-        "harga_jual", "harga_bertingkat", "salesman", "pelanggan", "pengguna", "pengaturan",
+        "harga_jual", "harga_bertingkat", "salesman", "pengguna", "peran_izin", "pelanggan", "pengaturan",
     ];
     public static readonly string[] Transaksi =
     [
         "stok", "stok_kartu", "shift_kasir", "kas", "pesanan_jual", "pesanan_jual_detail",
         "penjualan", "penjualan_detail", "penjualan_bayar", "pesanan_beli", "pesanan_beli_detail",
         "pembelian", "pembelian_detail", "retur", "retur_detail", "pembayaran", "pembayaran_alokasi",
-        "mutasi", "mutasi_detail", "mutasi_terima", "mutasi_terima_detail", "opname", "opname_detail", "log_aktivitas",
+        "mutasi", "mutasi_detail", "mutasi_terima", "mutasi_terima_detail", "opname", "opname_detail",
+        "persetujuan", "log_aktivitas",
     ];
-    /// <summary>Transaksi cabang lain yang perlu diketahui toko ini (mutasi masuk, pelanggan baru).</summary>
+    /// <summary>Transaksi milik cabang/pusat lain yang perlu diketahui toko ini.</summary>
     public static readonly HashSet<string> AntarCabang =
-        ["mutasi", "mutasi_detail", "mutasi_terima", "mutasi_terima_detail", "pelanggan"];
+        ["mutasi", "mutasi_detail", "mutasi_terima", "mutasi_terima_detail", "pelanggan",
+         "pesanan_beli", "pesanan_beli_detail", "persetujuan",
+         "pembayaran", "pembayaran_alokasi"];   // pembayaran piutang yang dicatat Pusat (transfer ke rekening Surabaya)
 
-    private readonly PengaturanSinkron _o = opsi.Value;
+    /// <summary>Saringan tambahan saat TERIMA: toko hanya mengambil data antar-cabang yang memang untuknya.</summary>
+    public static readonly Dictionary<string, string> SaringanTerima = new()
+    {
+        ["pesanan_beli"] = "cabang_id = (SELECT id FROM pos.cabang WHERE kode = @kode)",
+        ["pesanan_beli_detail"] = "pesanan_id IN (SELECT id FROM pos.pesanan_beli WHERE cabang_id = (SELECT id FROM pos.cabang WHERE kode = @kode))",
+        ["pembayaran"] = "cabang_id = (SELECT id FROM pos.cabang WHERE kode = @kode)",
+        ["pembayaran_alokasi"] = "pembayaran_id IN (SELECT id FROM pos.pembayaran WHERE cabang_id = (SELECT id FROM pos.cabang WHERE kode = @kode))",
+        ["persetujuan"] = "untuk_cabang = @kode",
+    };
+
     private readonly Dictionary<string, string> _cacheUpsert = new();
 
-    protected override async Task ExecuteAsync(CancellationToken stop)
+    /// <summary>Satu putaran: terima dari VPS, jalankan persetujuan Owner, lalu kirim ke VPS.</summary>
+    public async Task<HasilSinkron> SatuPutaranAsync(CancellationToken ct = default)
     {
-        log.LogInformation("Sinkron cabang {Kode} dimulai, interval {Detik} detik", _o.KodeCabang, _o.IntervalDetik);
-        while (!stop.IsCancellationRequested)
+        await using var lokal = new NpgsqlConnection(o.Lokal);
+        await using var pusat = new NpgsqlConnection(o.Pusat);
+        await lokal.OpenAsync(ct);
+        await pusat.OpenAsync(ct);
+        await CekIdentitasAsync(lokal, ct);
+
+        var terima = 0;
+        foreach (var t in Master.Concat(Transaksi).Where(t => Master.Contains(t) || AntarCabang.Contains(t)))
+            terima += await SalinAsync(pusat, lokal, lokal, t, "TERIMA",
+                "cabang_asal <> @kode" + (SaringanTerima.TryGetValue(t, out var f) ? " AND " + f : ""), ct);
+
+        int proses;
+        await using (var cmd = new NpgsqlCommand("SELECT pos.fn_proses_persetujuan()", lokal))
+            proses = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+
+        var kirim = 0;
+        foreach (var t in Master.Concat(Transaksi))
+            kirim += await SalinAsync(lokal, pusat, lokal, t, "KIRIM", "cabang_asal = @kode", ct);
+
+        if (terima + kirim + proses > 0)
+            _log.LogInformation("Sinkron: terima {T} baris, kirim {K} baris, persetujuan {P}", terima, kirim, proses);
+        return new HasilSinkron(terima, kirim, proses);
+    }
+
+    /// <summary>
+    /// SEKALI SAJA saat VPS baru dipasang dan data master selama ini dibuat di server toko (masa uji Kupang):
+    /// salin semua baris milik PST (barang, harga, user, PO, ...) dari server toko ke VPS yang masih kosong,
+    /// beserta penghitung nomor dokumen PST. Setelah itu master diubah dari VPS seperti biasa.
+    /// </summary>
+    public async Task<int> KirimMasterAwalAsync(CancellationToken ct = default)
+    {
+        await using var lokal = new NpgsqlConnection(o.Lokal);
+        await using var pusat = new NpgsqlConnection(o.Pusat);
+        await lokal.OpenAsync(ct);
+        await pusat.OpenAsync(ct);
+        var total = 0;
+        foreach (var t in Master.Concat(Transaksi))
+            total += await SalinSemuaAsync(lokal, pusat, t, "cabang_asal = 'PST'", ct);
+
+        // penghitung nomor dokumen PST ikut pindah supaya nomor PO dsb. tidak dobel
+        var nomor = new List<(string Jenis, string Periode, int Terakhir)>();
+        await using (var cmd = new NpgsqlCommand("SELECT jenis, periode, terakhir FROM pos.nomor_dokumen WHERE cabang_kode = 'PST'", lokal))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct)) nomor.Add((r.GetString(0), r.GetString(1), r.GetInt32(2)));
+        foreach (var (jenis, periode, terakhir) in nomor)
         {
-            try
-            {
-                await using var lokal = new NpgsqlConnection(_o.Lokal);
-                await using var pusat = new NpgsqlConnection(_o.Pusat);
-                await lokal.OpenAsync(stop);
-                await pusat.OpenAsync(stop);
-
-                var terima = 0;
-                foreach (var t in Master.Concat(Transaksi).Where(t => Master.Contains(t) || AntarCabang.Contains(t)))
-                    terima += await SalinAsync(pusat, lokal, lokal, t, "TERIMA", "cabang_asal <> @kode", stop);
-
-                var kirim = 0;
-                foreach (var t in Master.Concat(Transaksi))
-                    kirim += await SalinAsync(lokal, pusat, lokal, t, "KIRIM", "cabang_asal = @kode", stop);
-
-                if (terima + kirim > 0) log.LogInformation("Sinkron: terima {T} baris, kirim {K} baris", terima, kirim);
-            }
-            catch (Exception ex) when (!stop.IsCancellationRequested)
-            {
-                // Internet putus = hal biasa di toko. Coba lagi di putaran berikutnya.
-                log.LogWarning("Sinkron gagal, dicoba lagi nanti: {Pesan}", ex.Message);
-            }
-            await Task.Delay(TimeSpan.FromSeconds(_o.IntervalDetik), stop);
+            await using var up = new NpgsqlCommand("""
+                INSERT INTO pos.nomor_dokumen (cabang_kode, jenis, periode, terakhir) VALUES ('PST', @j, @p, @n)
+                ON CONFLICT (cabang_kode, jenis, periode) DO UPDATE SET terakhir = greatest(pos.nomor_dokumen.terakhir, EXCLUDED.terakhir)
+                """, pusat);
+            up.Parameters.AddWithValue("j", jenis); up.Parameters.AddWithValue("p", periode); up.Parameters.AddWithValue("n", terakhir);
+            await up.ExecuteNonQueryAsync(ct);
         }
+        _log.LogInformation("Kirim master awal: {N} baris milik PST disalin ke VPS", total);
+        return total;
+    }
+
+    /// <summary>Pastikan server lokal memang server cabang ini (mencegah salah isi appsettings).</summary>
+    private async Task CekIdentitasAsync(NpgsqlConnection lokal, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT pos.fn_server_cabang()", lokal);
+        var id = await cmd.ExecuteScalarAsync(ct) as string;
+        if (id is not null && !string.Equals(id, o.KodeCabang, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Server lokal terdaftar sebagai {id}, tetapi appsettings KodeCabang = {o.KodeCabang}");
     }
 
     /// <summary>Salin satu tabel dari 'sumber' ke 'tujuan', mencatat posisi di sync_status milik 'status'.</summary>
@@ -87,38 +141,52 @@ public sealed class SinkronWorker(IOptions<PengaturanSinkron> opsi, ILogger<Sink
         while (true)
         {
             var revTerakhir = await RevTerakhirAsync(status, arah, tabel, ct);
-
-            // 1. Ambil baris yang berubah
-            var baris = new List<(long Rev, string Json)>();
-            await using (var cmd = new NpgsqlCommand(
-                $"SELECT rev, row_to_json(x)::text FROM pos.{tabel} x WHERE rev > @rev AND {filter} ORDER BY rev LIMIT @n", sumber))
-            {
-                cmd.Parameters.AddWithValue("rev", revTerakhir);
-                cmd.Parameters.AddWithValue("kode", _o.KodeCabang);
-                cmd.Parameters.AddWithValue("n", _o.UkuranBatch);
-                await using var r = await cmd.ExecuteReaderAsync(ct);
-                while (await r.ReadAsync(ct)) baris.Add((r.GetInt64(0), r.GetString(1)));
-            }
+            var baris = await AmbilAsync(sumber, tabel, $"rev > @rev AND {filter}", revTerakhir, o.UkuranBatch, ct);
             if (baris.Count == 0) return total;
-
-            // 2. Upsert ke tujuan dalam satu transaksi
-            var sql = await SqlUpsertAsync(tujuan, tabel, ct);
-            await using (var tx = await tujuan.BeginTransactionAsync(ct))
-            {
-                foreach (var (_, json) in baris)
-                {
-                    await using var up = new NpgsqlCommand(sql, tujuan, tx);
-                    up.Parameters.AddWithValue("j", NpgsqlTypes.NpgsqlDbType.Jsonb, json);
-                    await up.ExecuteNonQueryAsync(ct);
-                }
-                await tx.CommitAsync(ct);
-            }
-
-            // 3. Catat posisi terakhir (baru setelah tujuan berhasil commit)
+            await TulisAsync(tujuan, tabel, baris.Select(b => b.Json), ct);
+            // Catat posisi terakhir (baru setelah tujuan berhasil commit)
             await SimpanRevAsync(status, arah, tabel, baris[^1].Rev, ct);
             total += baris.Count;
-            if (baris.Count < _o.UkuranBatch) return total;
+            if (baris.Count < o.UkuranBatch) return total;
         }
+    }
+
+    private async Task<int> SalinSemuaAsync(NpgsqlConnection sumber, NpgsqlConnection tujuan, string tabel, string filter, CancellationToken ct)
+    {
+        var total = 0; long rev = -1;
+        while (true)
+        {
+            var baris = await AmbilAsync(sumber, tabel, $"rev > @rev AND {filter}", rev, o.UkuranBatch, ct);
+            if (baris.Count == 0) return total;
+            await TulisAsync(tujuan, tabel, baris.Select(b => b.Json), ct);
+            rev = baris[^1].Rev; total += baris.Count;
+        }
+    }
+
+    private async Task<List<(long Rev, string Json)>> AmbilAsync(NpgsqlConnection sumber, string tabel, string where, long rev, int n, CancellationToken ct)
+    {
+        var baris = new List<(long Rev, string Json)>();
+        await using var cmd = new NpgsqlCommand(
+            $"SELECT rev, row_to_json(x)::text FROM pos.{tabel} x WHERE {where} ORDER BY rev LIMIT @n", sumber);
+        cmd.Parameters.AddWithValue("rev", rev);
+        cmd.Parameters.AddWithValue("kode", o.KodeCabang.ToUpperInvariant());
+        cmd.Parameters.AddWithValue("n", n);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) baris.Add((r.GetInt64(0), r.GetString(1)));
+        return baris;
+    }
+
+    private async Task TulisAsync(NpgsqlConnection tujuan, string tabel, IEnumerable<string> json, CancellationToken ct)
+    {
+        var sql = await SqlUpsertAsync(tujuan, tabel, ct);
+        await using var tx = await tujuan.BeginTransactionAsync(ct);
+        foreach (var j in json)
+        {
+            await using var up = new NpgsqlCommand(sql, tujuan, tx);
+            up.Parameters.AddWithValue("j", NpgsqlTypes.NpgsqlDbType.Jsonb, j);
+            await up.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
     }
 
     /// <summary>
@@ -129,7 +197,8 @@ public sealed class SinkronWorker(IOptions<PengaturanSinkron> opsi, ILogger<Sink
     /// </summary>
     private async Task<string> SqlUpsertAsync(NpgsqlConnection conn, string tabel, CancellationToken ct)
     {
-        if (_cacheUpsert.TryGetValue(tabel, out var ada)) return ada;
+        var kunciCache = conn.DataSource + "/" + conn.Database + "/" + tabel;
+        if (_cacheUpsert.TryGetValue(kunciCache, out var ada)) return ada;
 
         var kolom = new List<string>();
         await using (var cmd = new NpgsqlCommand("""
@@ -162,7 +231,7 @@ public sealed class SinkronWorker(IOptions<PengaturanSinkron> opsi, ILogger<Sink
             SELECT {daftar} FROM jsonb_populate_record(NULL::pos.{tabel}, @j)
             ON CONFLICT ({string.Join(", ", pk)}) DO UPDATE SET {ubah}
             """;
-        _cacheUpsert[tabel] = sql;
+        _cacheUpsert[kunciCache] = sql;
         return sql;
     }
 
@@ -185,5 +254,34 @@ public sealed class SinkronWorker(IOptions<PengaturanSinkron> opsi, ILogger<Sink
         cmd.Parameters.AddWithValue("t", tabel);
         cmd.Parameters.AddWithValue("r", rev);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+}
+
+/// <summary>Windows Service: menjalankan MesinSinkron setiap IntervalDetik. Internet putus = coba lagi nanti.</summary>
+public sealed class SinkronWorker(IOptions<PengaturanSinkron> opsi, ILogger<SinkronWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stop)
+    {
+        var o = opsi.Value;
+        var mesin = new MesinSinkron(o, log);
+        log.LogInformation("Sinkron cabang {Kode} dimulai, interval {Detik} detik", o.KodeCabang, o.IntervalDetik);
+        var gagalBeruntun = 0;
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                await mesin.SatuPutaranAsync(stop);
+                if (gagalBeruntun > 0) log.LogInformation("Sinkron tersambung lagi setelah {N} kali gagal", gagalBeruntun);
+                gagalBeruntun = 0;
+            }
+            catch (Exception ex) when (!stop.IsCancellationRequested)
+            {
+                gagalBeruntun++;
+                // Internet putus = hal biasa di toko. Catat sekali-sekali saja supaya log tidak penuh.
+                if (gagalBeruntun is 1 or 10 or 100 || gagalBeruntun % 500 == 0)
+                    log.LogWarning("Sinkron gagal ({N}x), dicoba lagi nanti: {Pesan}", gagalBeruntun, ex.Message);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(Math.Max(5, o.IntervalDetik)), stop);
+        }
     }
 }

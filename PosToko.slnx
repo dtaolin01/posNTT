@@ -3,11 +3,13 @@
     <Project Path="src/PosToko.Core/PosToko.Core.csproj" />
     <Project Path="src/PosToko.Data/PosToko.Data.csproj" />
     <Project Path="src/PosToko.Printing/PosToko.Printing.csproj" />
+    <Project Path="src/PosToko.Ui/PosToko.Ui.csproj" />
     <Project Path="src/PosToko.Kasir/PosToko.Kasir.csproj" />
     <Project Path="src/PosToko.BackOffice/PosToko.BackOffice.csproj" />
     <Project Path="src/PosToko.Sync/PosToko.Sync.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PosToko.Core.Tests/PosToko.Core.Tests.csproj" />
+    <Project Path="tests/PosToko.Data.Tests/PosToko.Data.Tests.csproj" />
   </Folder>
 </Solution>
