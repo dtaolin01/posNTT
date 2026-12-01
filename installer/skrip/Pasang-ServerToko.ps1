@@ -180,7 +180,7 @@ if (-not (Get-Service -Name "PosTokoSync" -ErrorAction SilentlyContinue)) {
     sc.exe description PosTokoSync "Sinkron data toko $Cabang dengan VPS pusat (PosToko)" | Out-Null
     sc.exe failure PosTokoSync reset= 86400 actions= restart/60000/restart/60000/restart/300000 | Out-Null
 }
-if ($Vps) { Start-Service PosTokoSync; Ok "Layanan PosToko Sync berjalan" }
+if ($Vps) { sc.exe config PosTokoSync start= delayed-auto | Out-Null; Restart-Service PosTokoSync -ErrorAction SilentlyContinue; Start-Service PosTokoSync; Ok "Layanan PosToko Sync berjalan" }
 else { Set-Service PosTokoSync -StartupType Manual; Peringatan "VPS belum ada: layanan Sync dipasang tapi TIDAK dijalankan. Lihat panduan bagian 'Saat VPS siap'." }
 
 # ------------------------------------------------------------------ 7. Backup harian
@@ -203,6 +203,8 @@ function Shortcut($nama, $target, $argumen = "", [switch]$Admin) {
     }
 }
 Shortcut "Back Office $Cabang" (Join-Path $boDir "BackOffice.exe")
+$lamaPusat = [IO.Path]::Combine([Environment]::GetFolderPath("CommonDesktopDirectory"), "Back Office PUSAT (masa uji).lnk")
+if (-not $MasaUji) { Remove-Item $lamaPusat, (Join-Path $boDir "appsettings.PusatLokal.json") -ErrorAction SilentlyContinue }
 if ($MasaUji) { Shortcut "Back Office PUSAT (masa uji)" (Join-Path $boDir "BackOffice.exe") "--pusat" -Admin }
 Ok "Shortcut di desktop"
 
