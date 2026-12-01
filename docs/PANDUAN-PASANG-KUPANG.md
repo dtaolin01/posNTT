@@ -85,7 +85,8 @@ Di akhir tampil isi file **`C:\PosToko\rahasia\untuk-PC-kasir.txt`** — **foto 
 
 ## 2. Komputer BELAKANG — isi data awal (masa uji)
 
-1. Klik dua kali **"Back Office PUSAT (masa uji)"** di desktop → user **owner**, PIN **1234**.
+1. Klik dua kali **"Back Office PUSAT (masa uji)"** di desktop → muncul pertanyaan Windows *Do you want to allow…* → **Yes**
+   (mode PUSAT sengaja hanya untuk Administrator) → user **owner**, PIN **1234**.
 2. **Pengaturan**: nama toko, NPWP, status PKP & PPN, catatan kaki struk/faktur, rekening, alamat & telp **Kupang** → **Simpan**.
 3. **User & Hak Akses**: ganti PIN semua user awal (owner 1234, adminkpg 3333, yanti 4444, …), tambah kasir/admin Kupang sendiri,
    nonaktifkan user yang tidak dipakai. Atur matriks hak akses bila perlu.

@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 <#
   PosToko - Pemasangan SERVER TOKO (komputer BELAKANG Betun / Kupang)
 
@@ -192,12 +192,18 @@ Ok "Backup ke $Root\backup (14 hari terakhir disimpan)"
 
 # ------------------------------------------------------------------ 8. Shortcut
 $shell = New-Object -ComObject WScript.Shell
-function Shortcut($nama, $target, $argumen = "") {
-    $s = $shell.CreateShortcut([IO.Path]::Combine([Environment]::GetFolderPath("CommonDesktopDirectory"), "$nama.lnk"))
+function Shortcut($nama, $target, $argumen = "", [switch]$Admin) {
+    $lnk = [IO.Path]::Combine([Environment]::GetFolderPath("CommonDesktopDirectory"), "$nama.lnk")
+    $s = $shell.CreateShortcut($lnk)
     $s.TargetPath = $target; $s.Arguments = $argumen; $s.WorkingDirectory = Split-Path $target; $s.Save()
+    if ($Admin) {
+        # centang "Run as administrator" (bit 0x20 pada byte ke-21 file .lnk):
+        # appsettings.PusatLokal.json hanya bisa dibaca Administrator, jadi pegawai biasa tidak bisa membuka mode PUSAT
+        $b = [IO.File]::ReadAllBytes($lnk); $b[0x15] = $b[0x15] -bor 0x20; [IO.File]::WriteAllBytes($lnk, $b)
+    }
 }
 Shortcut "Back Office $Cabang" (Join-Path $boDir "BackOffice.exe")
-if ($MasaUji) { Shortcut "Back Office PUSAT (masa uji)" (Join-Path $boDir "BackOffice.exe") "--pusat" }
+if ($MasaUji) { Shortcut "Back Office PUSAT (masa uji)" (Join-Path $boDir "BackOffice.exe") "--pusat" -Admin }
 Ok "Shortcut di desktop"
 
 # ------------------------------------------------------------------ ringkasan
