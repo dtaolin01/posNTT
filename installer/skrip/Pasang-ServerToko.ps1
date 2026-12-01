@@ -158,7 +158,11 @@ $boDir = Join-Path $Root "BackOffice"; $syncDir = Join-Path $Root "Sync"
 icacls (Join-Path $boDir "appsettings.PusatLokal.json") /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" | Out-Null
 
 if (-not $Vps -and -not $MasaUji) { $Vps = Read-Host "IP / nama VPS pusat (kosongkan jika belum ada)" }
-if ($Vps -and -not $PasswordSyncVps) { $PasswordSyncVps = Read-Host "Password user app_sync di VPS" }
+if ($Vps -and -not $PasswordSyncVps) {
+    # disamarkan (****) supaya password tidak terlihat di layar / foto / rekaman remote
+    $ss = Read-Host "Password user app_sync di VPS (tidak tampil saat diketik)" -AsSecureString
+    $PasswordSyncVps = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($ss))
+}
 $pusat = if ($Vps) { "Host=$Vps;Port=5432;Database=$Db;Username=app_sync;Password=$PasswordSyncVps;SSL Mode=Require;Trust Server Certificate=true;Timeout=15" } else { "Host=BELUM-ADA-VPS;Port=5432;Database=$Db;Username=app_sync;Password=-" }
 @{
     Sinkron = @{
