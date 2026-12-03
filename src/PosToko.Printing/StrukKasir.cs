@@ -31,7 +31,10 @@ public static class StrukKasir
     public enum GayaBaris { Biasa, Judul, Tengah, Tebal }
     public sealed record BarisStruk(string Isi, GayaBaris Gaya = GayaBaris.Biasa);
 
-    /// <summary>Isi struk sebagai baris teks (dipakai untuk cetak &amp; pratinjau di layar &amp; tes otomatis).</summary>
+    /// <summary>
+    /// Isi struk sebagai baris teks (dipakai untuk cetak &amp; pratinjau di layar &amp; tes otomatis).
+    /// Dibuat ringkas supaya kertas hemat: 80 mm = satu baris per barang, PPN satu baris, tanpa baris kosong.
+    /// </summary>
     public static List<BarisStruk> Teks(KopToko kop, DokumenJual n, int lebar = 48, bool salinan = false)
     {
         var o = new List<BarisStruk>();
@@ -39,30 +42,50 @@ public static class StrukKasir
         void KK(string kiri, string kanan, GayaBaris g = GayaBaris.Biasa) => B(Teks2.KiriKanan(kiri, kanan, lebar), g);
         var garis = new string('-', lebar);
 
+        // Kop: nama, alamat + telp (digabung bila muat satu baris)
         B(kop.NamaToko, GayaBaris.Judul);
-        foreach (var s in Teks2.Bungkus(kop.Alamat, lebar)) B(s, GayaBaris.Tengah);
-        if (!string.IsNullOrWhiteSpace(kop.Telp)) B("Telp/WA " + kop.Telp, GayaBaris.Tengah);
-        if (lebar >= 48 && !string.IsNullOrWhiteSpace(kop.Npwp)) B("NPWP " + kop.Npwp, GayaBaris.Tengah);
+        var telp = string.IsNullOrWhiteSpace(kop.Telp) ? "" : "Telp " + kop.Telp;
+        var alamat = (kop.Alamat ?? "").Trim();
+        if (alamat.Length > 0 && telp.Length > 0 && alamat.Length + telp.Length + 3 <= lebar) B(alamat + " - " + telp, GayaBaris.Tengah);
+        else
+        {
+            foreach (var s in Teks2.Bungkus(alamat, lebar)) B(s, GayaBaris.Tengah);
+            if (telp.Length > 0) B(telp, GayaBaris.Tengah);
+        }
         if (salinan) B("** CETAK ULANG **", GayaBaris.Tengah);
         if (n.Status == "BATAL") B("** NOTA DIBATALKAN **", GayaBaris.Tengah);
         B(garis);
-        B("No : " + n.No);
-        KK("Tgl: " + n.Tanggal.ToString("dd-MM-yyyy HH:mm"), "Kasir: " + n.Kasir);
-        KK("Plg: " + n.Pelanggan, n.Shift ?? "");
+        KK(n.No, n.Tanggal.ToString("dd-MM-yy HH:mm"));
+        var plg = string.IsNullOrWhiteSpace(n.Pelanggan) || n.Pelanggan == "Umum" ? "" : "Plg: " + n.Pelanggan;
+        KK("Kasir: " + n.Kasir, plg);
         B(garis);
 
         foreach (var i in n.Baris)
         {
-            foreach (var s in Teks2.Bungkus(i.Nama.ToUpperInvariant(), lebar)) B(s);
-            KK($"  {Format.Angka(i.Qty)} {i.Satuan} x {Format.Angka(i.Harga)}", Format.Angka(i.Qty * i.Harga));
+            var jumlah = Format.Angka(i.Qty * i.Harga);
+            var qty = $"{Format.Angka(i.Qty)} {i.Satuan}" + (i.Qty != 1 ? " x" + Format.Angka(i.Harga) : "");
+            var sisa = lebar - jumlah.Length - qty.Length - 2;
+            if (sisa >= 12)
+            {
+                // satu baris: NAMA BARANG      2 ZAK x61.000    122.000
+                var nama = Teks2.Kiri(i.Nama.ToUpperInvariant(), sisa);
+                B(nama + " " + Teks2.KiriKanan(qty, jumlah, lebar - sisa - 1));
+            }
+            else
+            {
+                foreach (var s in Teks2.Bungkus(i.Nama.ToUpperInvariant(), lebar)) B(s);
+                KK($"  {Format.Angka(i.Qty)} {i.Satuan} x {Format.Angka(i.Harga)}", jumlah);
+            }
             if (i.Diskon > 0) KK("    Diskon" + (i.DiskonTeks is { } t && t.Contains('%') ? " " + t : ""), "-" + Format.Angka(i.Diskon));
         }
         B(garis);
 
         var totalDiskon = n.TotalDiskonBaris + n.DiskonNota;
-        var qty = n.Baris.Sum(b => b.Qty);
-        KK($"Subtotal ({Format.Angka(qty)} item)", Format.Angka(n.Subtotal + n.TotalDiskonBaris));
-        if (totalDiskon > 0) KK("Total Diskon", "-" + Format.Angka(totalDiskon));
+        if (totalDiskon > 0)
+        {
+            KK($"Subtotal ({Format.Angka(n.Baris.Sum(b => b.Qty))} item)", Format.Angka(n.Subtotal + n.TotalDiskonBaris));
+            KK("Total Diskon", "-" + Format.Angka(totalDiskon));
+        }
         KK("TOTAL", Format.Angka(n.Total), GayaBaris.Tebal);
         foreach (var b in n.Bayar) KK(Pembayaran.NamaMetode(b.Metode) + (b.Referensi is { } r ? " " + r : ""), Format.Angka(b.Jumlah));
         if (n.CaraBayar == "KREDIT")
@@ -71,17 +94,13 @@ public static class StrukKasir
             if (n.JatuhTempo is { } jt) B("Jatuh tempo: " + jt.ToString("dd-MM-yyyy"));
         }
         else KK("Kembali", Format.Angka(n.Kembalian), GayaBaris.Tebal);
+        if (n.HargaTermasukPpn && n.Ppn > 0) KK("Termasuk PPN 11%", Format.Angka(n.Ppn));
 
-        if (n.HargaTermasukPpn && n.Ppn > 0)
-        {
-            B(garis);
-            KK("DPP", Format.Angka(n.Dpp));
-            KK("PPN 11% (termasuk)", Format.Angka(n.Ppn));
-        }
         B(garis);
         foreach (var s in Teks2.Bungkus(kop.CatatanKaki, lebar)) B(s, GayaBaris.Tengah);
-        B("TERIMA KASIH", GayaBaris.Judul);
-        if (totalDiskon > 0) B("Anda hemat " + Format.Rupiah(totalDiskon), GayaBaris.Tengah);
+        var hemat = totalDiskon > 0 ? " - Anda hemat " + Format.Rupiah(totalDiskon) : "";
+        if (("TERIMA KASIH" + hemat).Length <= lebar) B("TERIMA KASIH" + hemat, GayaBaris.Tengah);
+        else { B("TERIMA KASIH", GayaBaris.Tengah); B(hemat.TrimStart(' ', '-'), GayaBaris.Tengah); }
         return o;
     }
 
