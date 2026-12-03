@@ -71,7 +71,7 @@ public sealed class DatabaseUji : IAsyncDisposable
             await c.ExecuteAsync($"CREATE DATABASE {nama}");
         }
         var db = new DatabaseUji(nama);
-        var file = new List<string> { "01_schema.sql", "02_functions.sql", "03_roles.sql", "04_seed_referensi.sql" };
+        var file = new List<string> { "01_schema.sql", "02_functions.sql", "03_roles.sql", "04_seed_referensi.sql", "09_harga_cabang.sql" };
         if (master) file.AddRange(["05_seed_pusat.sql", "05b_contoh_barang.sql"]);
         await using (var c = new NpgsqlConnection(db.Koneksi))
         {

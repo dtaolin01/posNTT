@@ -105,6 +105,8 @@ if ($ada -ne "1") {
     Ok "Database sudah ada (tidak diubah). Untuk memasang ulang, hapus dulu database $Db."
     Psql $Db @("-f", (Join-Path $sqlDir "03_roles.sql"))   # pastikan hak akses terbaru
 }
+# Pembaruan database (aman diulang): harga khusus cabang dari BO toko
+foreach ($f in @("09_harga_cabang.sql")) { Psql $Db @("-f", (Join-Path $sqlDir $f)); Ok $f }
 
 # ------------------------------------------------------------------ 3. Password user aplikasi
 Info "Mengatur password user database"

@@ -41,7 +41,7 @@ jobs:
           sudo apt-get install -y -q postgresql-client >/dev/null
           export PGPASSWORD=postgres PGHOST=localhost PGUSER=postgres
           createdb uji
-          for f in 01_schema.sql 02_functions.sql 03_roles.sql 04_seed_referensi.sql 05_seed_pusat.sql 05b_contoh_barang.sql; do
+          for f in 01_schema.sql 02_functions.sql 03_roles.sql 04_seed_referensi.sql 09_harga_cabang.sql 05_seed_pusat.sql 05b_contoh_barang.sql; do
             psql -q -v ON_ERROR_STOP=1 -d uji -f database/$f; done
           psql -q -v ON_ERROR_STOP=1 -v cabang=BTN -d uji -f database/06_contoh_saldo_awal_toko.sql
           psql -q -v ON_ERROR_STOP=1 -v cabang=KPG -d uji -f database/06_contoh_saldo_awal_toko.sql

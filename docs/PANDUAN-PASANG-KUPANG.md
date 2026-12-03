@@ -206,3 +206,22 @@ Di akhir tampil isi file **`C:\PosToko\rahasia\untuk-PC-kasir.txt`** — **foto 
 5. Di komputer belakang Kupang hapus shortcut **"Back Office PUSAT (masa uji)"** dan file
    `C:\PosToko\BackOffice\appsettings.PusatLokal.json`.
 6. Betun: pasang seperti Kupang tetapi jawab **VPS sudah siap = y** (data master turun otomatis dari VPS).
+
+---
+
+## 8. Pembaruan: admin toko boleh mengubah harga khusus cabangnya
+
+Mulai installer yang memuat `database/09_harga_cabang.sql`:
+- **BO toko** (mis. `adminkpg`): Barang & Harga → klik dua kali barang → isi kolom kuning *Harga khusus KPG* → **Simpan F10**.
+  Kosongkan kolom = kembali memakai harga umum. Langsung dipakai kasir, lalu naik ke VPS/Surabaya lewat sinkron.
+- **BO Pusat** tetap bisa mengubah harga khusus cabang (tab *Harga Cabang & Bertingkat*). Yang terakhir menyimpan yang berlaku.
+- Harga **umum** (semua cabang) tetap hanya dari BO Pusat.
+- Izin baru **"Ubah harga khusus cabang sendiri"** (HARGA_CABANG): bawaan YA untuk Owner & Admin. Bisa dimatikan per peran
+  di BO Pusat → User & Hak Akses.
+
+Memasang pembaruan pada server yang sudah berjalan:
+1. **VPS** (Terminal Mac → `ssh root@IP-VPS`), salin file dulu dengan `scp database/09_harga_cabang.sql root@IP-VPS:/tmp/`, lalu:
+   `sudo -u postgres psql -d postoko -v ON_ERROR_STOP=1 -f /tmp/09_harga_cabang.sql`
+2. **Server toko** (komputer belakang): jalankan installer baru → "Komputer BELAKANG toko" → Install. Lalu PowerShell (Administrator):
+   `powershell -ExecutionPolicy Bypass -File C:\PosToko\skrip\Pasang-ServerToko.ps1 -Cabang KPG` (database tidak diubah, hanya
+   diperbarui; isi lagi IP VPS & password app_sync bila ditanya).

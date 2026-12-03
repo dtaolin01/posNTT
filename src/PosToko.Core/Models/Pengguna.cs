@@ -9,6 +9,7 @@ public static class Izin
     public const string ReturJual = "RETUR_JUAL";
     public const string FakturBuat = "FAKTUR_BUAT";
     public const string HargaUbah = "HARGA_UBAH";
+    public const string HargaCabang = "HARGA_CABANG";   // ubah harga khusus cabang sendiri dari BO toko
     public const string LihatHpp = "LIHAT_HPP";
     public const string StokTerimaMutasi = "STOK_TERIMA_MUTASI";
     public const string OpnamePosting = "OPNAME_POSTING";

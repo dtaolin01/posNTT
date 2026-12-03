@@ -31,10 +31,12 @@ public sealed class BarangHalaman : HalamanDasar
     private readonly CheckBox _nonaktif = Rakit.Cek("Tampilkan nonaktif");
     private readonly DataGrid _tabel = Rakit.Tabel();
     private readonly bool _bolehUbah;
+    private readonly bool _bolehHargaCabang;   // BO toko: ubah harga khusus cabang sendiri
 
     public BarangHalaman(KonteksBo k) : base(k)
     {
         _bolehUbah = k.ModePusat && k.Pengguna.Boleh(Izin.HargaUbah);
+        _bolehHargaCabang = !k.ModePusat && k.Toko is not null && k.Pengguna.Boleh(Izin.HargaCabang);
         _tabel.Kolom("Kode", nameof(Baris.Kode), 120);
         _tabel.Kolom("Nama barang", nameof(Baris.Nama));
         _tabel.Kolom("Kategori", nameof(Baris.Kategori), 120);
@@ -50,12 +52,14 @@ public sealed class BarangHalaman : HalamanDasar
         _nonaktif.Checked += async (_, _) => await Aman(MuatAsync);
         _nonaktif.Unchecked += async (_, _) => await Aman(MuatAsync);
         var alat = Rakit.Baris(Rakit.Teks("Cari  "), _cari, new Border { Width = 6 }, _kategori, new Border { Width = 8 }, _nonaktif, cariT,
-                               Rakit.Tombol(_bolehUbah ? "Ubah (Enter)" : "Lihat (Enter)", async () => await BukaAsync()),
+                               Rakit.Tombol(_bolehUbah ? "Ubah (Enter)" : _bolehHargaCabang ? $"Ubah Harga {k.Toko!.CabangKode} (Enter)" : "Lihat (Enter)", async () => await BukaAsync()),
                                Rakit.Tombol("Ekspor CSV", () => Bantu.EksporCsv(Jendela, "barang", _tabel)));
         if (_bolehUbah) alat.Children.Insert(0, Rakit.Tombol("+ Barang Baru", async () => await BukaAsync(baru: true), utama: true));
         _tabel.KeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await BukaAsync(); } };
         var info = Rakit.Teks(k.ModePusat ? "Klik dua kali barang untuk ubah satuan, barcode & harga. Harga baru langsung turun ke kasir lewat sinkron."
-                                          : "Data barang & harga diatur dari Pusat (Surabaya). Di toko hanya bisa dilihat.", 12, warna: Tema.Redup);
+                                          : _bolehHargaCabang
+                                              ? $"Data barang & harga umum diatur dari Pusat (Surabaya). Klik dua kali barang untuk mengubah harga khusus {k.Toko!.CabangKode}."
+                                              : "Data barang & harga diatur dari Pusat (Surabaya). Di toko hanya bisa dilihat.", 12, warna: Tema.Redup);
         Content = Rakit.Halaman("Barang & Harga", null, Bantu.Tumpuk(new StackPanel { Children = { alat, info } }, _tabel), Status);
     }
 
@@ -86,6 +90,13 @@ public sealed class BarangHalaman : HalamanDasar
     {
         var b = (_tabel.SelectedItem as Baris)?.B;
         if (!baru && b is null) return;
+        if (_bolehHargaCabang)
+        {
+            if (b is null) return;
+            var hc = new HargaCabangWindow(Jendela, K, b);
+            if (hc.ShowDialog() == true) await Aman(MuatAsync, $"Harga khusus {K.Toko!.CabangKode} tersimpan. Kasir memakai harga baru, Surabaya menerima lewat sinkron.");
+            return;
+        }
         if (!_bolehUbah)
         {
             if (b is null) return;
@@ -302,6 +313,91 @@ public sealed class BarangFormWindow : Window
             if (e.HargaCabang.Any(h => h.CabangId is null)) throw new AturanBisnisException("Harga khusus cabang wajib memilih cabang (bukan Semua)");
             if (!e.Satuan.Any(s => s.Harga["ECER"] is not null)) throw new AturanBisnisException("Isi minimal satu harga eceran");
             await new BarangRepository(_k.Db).SimpanAsync(e, _k.Pengguna.Id);
+            DialogResult = true;
+        }, _status);
+    }
+}
+
+/// <summary>
+/// BO toko: harga khusus cabang ini per satuan &amp; level. Kosong = memakai harga umum dari Pusat.
+/// Disimpan lewat fn_simpan_harga_cabang (izin HARGA_CABANG), lalu ikut sinkron ke VPS/Surabaya.
+/// </summary>
+public sealed class HargaCabangWindow : Window
+{
+    public sealed class Vm : BarisVm
+    {
+        public string Satuan { get; init; } = "";
+        public string Level { get; init; } = "";
+        public string Umum { get; init; } = "";
+        public string Awal { get; init; } = "";
+        public string Harga { get; set; } = "";
+    }
+
+    private readonly KonteksBo _k;
+    private readonly Guid _id;
+    private readonly ObservableCollection<Vm> _baris = new();
+    private readonly DataGrid _g = Rakit.Tabel(true);
+    private readonly TextBlock _status = Rakit.Teks("", 13);
+
+    public HargaCabangWindow(Window? pemilik, KonteksBo k, Barang b)
+    {
+        _k = k; _id = b.Id;
+        var cab = k.Toko!.CabangKode;
+        Owner = pemilik; Title = $"Harga khusus {cab} · {b.Kode} · {b.Nama}"; Width = 760; Height = 540;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = Tema.Latar; FontFamily = new FontFamily("Segoe UI"); FontSize = 13;
+
+        _g.ItemsSource = _baris;
+        _g.Kolom("Satuan", nameof(Vm.Satuan), 90);
+        _g.Kolom("Level", nameof(Vm.Level), 110);
+        _g.Kolom("Harga umum (Pusat)", nameof(Vm.Umum), 170, true);
+        _g.Kolom($"Harga khusus {cab}", nameof(Vm.Harga), 170, true, true);
+
+        var atas = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        atas.Children.Add(Rakit.Judul(b.Nama, 16));
+        atas.Children.Add(Rakit.Teks($"Isi kolom kuning untuk harga yang hanya berlaku di {cab}. Kosongkan = memakai harga umum dari Pusat. " +
+                                     "Harga berlaku di kasir langsung setelah disimpan, dan terlihat di Surabaya setelah sinkron.", 12, warna: Tema.Redup));
+        var bawah = Rakit.Baris(Rakit.Tombol("Simpan  F10", async () => await SimpanAsync(), utama: true), Rakit.Tombol("Tutup (Esc)", Close), _status);
+        bawah.Margin = new Thickness(0, 10, 0, 0);
+        Content = new Border { Padding = new Thickness(14), Child = Bantu.Tumpuk(atas, _g, bawah) };
+
+        KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.F10) { e.Handled = true; await SimpanAsync(); }
+            if (e.Key == Key.Escape) Close();
+        };
+        Loaded += async (_, _) => await Rakit.AmanAsync(MuatAsync, _status);
+    }
+
+    private async Task MuatAsync()
+    {
+        var e = await new BarangRepository(_k.Db).MuatEditAsync(_id) ?? throw new AturanBisnisException("Barang tidak ditemukan");
+        _baris.Clear();
+        foreach (var s in e.Satuan.Where(s => s.BisaJual))
+            foreach (var level in new[] { "ECER", "GROSIR_A", "GROSIR_B" })
+            {
+                var umum = s.Harga.TryGetValue(level, out var u) && u is > 0 ? Format.Angka(u.Value) : "—";
+                var khusus = e.HargaCabang.FirstOrDefault(h => h.CabangId == _k.Toko!.CabangId && h.Satuan == s.Satuan && h.LevelKode == level);
+                var awal = khusus is null ? "" : Format.Angka(khusus.Harga);
+                _baris.Add(new Vm { Satuan = s.Satuan, Level = level, Umum = umum, Awal = awal, Harga = awal });
+            }
+    }
+
+    private async Task SimpanAsync()
+    {
+        _g.CommitEdit(DataGridEditingUnit.Row, true);
+        await Rakit.AmanAsync(async () =>
+        {
+            var ubah = new List<BarangRepository.HargaKhusus>();
+            foreach (var v in _baris.Where(v => (v.Harga ?? "").Trim() != v.Awal))
+            {
+                var teks = (v.Harga ?? "").Trim();
+                decimal harga = 0;
+                if (teks.Length > 0 && (!Angka.TryParse(teks, out harga) || harga <= 0))
+                    throw new AturanBisnisException($"Harga {v.Satuan} {v.Level} tidak valid: '{teks}'");
+                ubah.Add(new BarangRepository.HargaKhusus(_k.Toko!.CabangId, v.Level, v.Satuan, harga));
+            }
+            if (ubah.Count == 0) { Close(); return; }
+            await new BarangRepository(_k.Db).SimpanHargaCabangAsync(_id, ubah, _k.Pengguna.Id);
             DialogResult = true;
         }, _status);
     }

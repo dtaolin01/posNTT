@@ -269,6 +269,18 @@ public sealed class BarangRepository(Db db)
         }, ct);
     }
 
+    /// <summary>
+    /// BO toko: ubah harga khusus cabang server ini (lihat database/09_harga_cabang.sql). Harga null/0 = kembali ke harga umum.
+    /// Izin, cabang, dan kepemilikan baris (untuk sinkron) diperiksa di database.
+    /// </summary>
+    public Task SimpanHargaCabangAsync(Guid barangId, IEnumerable<HargaKhusus> daftar, Guid olehId, CancellationToken ct = default) =>
+        db.TransaksiAsync(olehId, async (c, t) =>
+        {
+            foreach (var h in daftar)
+                await c.ExecuteAsync("SELECT pos.fn_simpan_harga_cabang(@barangId, @satuan, @level, @harga::numeric, @olehId)",
+                    new { barangId, satuan = h.Satuan, level = h.LevelKode, harga = h.Harga > 0 ? h.Harga : (decimal?)null, olehId }, t);
+        }, ct);
+
     public sealed class BarisRiwayatHarga
     {
         public DateTime Waktu { get; set; }
