@@ -13,7 +13,7 @@ namespace PosToko.Kasir;
 /// <summary>
 /// Layar Pembayaran (mockup Kasir-Pembayaran): bisa lebih dari satu cara bayar (tunai + QRIS, dst),
 /// tombol nominal cepat, dan F6 = kredit/piutang (sisa jadi piutang pelanggan, uang yang dimasukkan = uang muka).
-///   F1 Tunai · F2 Debit · F3 Kartu Kredit · F4 QRIS · F5 Transfer · F6 Kredit (piutang)
+///   F1 Tunai · F2 Debit · F3 Kartu Kredit · F4 QRIS · F5 Transfer · F6 Kredit (piutang) · F7 Diskon nota
 ///   ketik jumlah + Enter = tambah pembayaran · Enter di kolom kosong = uang pas / selesai
 ///   Del = hapus pembayaran terakhir · Esc = kembali
 /// </summary>
@@ -46,10 +46,12 @@ public sealed class BayarWindow : Window
     public string CaraBayar => _kredit ? "KREDIT" : "TUNAI";
     public bool CetakStruk => _cetak.IsChecked == true;
     public bool BukaLaci => _laci.IsChecked == true;
+    /// <summary>Kasir menekan F7: tutup layar bayar, isi diskon nota, lalu layar bayar dibuka lagi dengan total baru.</summary>
+    public bool MintaDiskon { get; private set; }
 
     private static TextBlock Angka() => new() { FontSize = 26, FontWeight = FontWeights.Bold, FontFamily = Tema.Mono, HorizontalAlignment = HorizontalAlignment.Right };
 
-    public BayarWindow(Window pemilik, decimal total, string noNotaBerikut, string pelanggan, bool adaPelanggan, bool bukaLaciDefault)
+    public BayarWindow(Window pemilik, decimal total, string noNotaBerikut, string pelanggan, bool adaPelanggan, bool bukaLaciDefault, decimal diskonNota = 0)
     {
         _total = total; _bolehPiutang = adaPelanggan;
         Owner = pemilik; Title = "Pembayaran";
@@ -81,6 +83,12 @@ public sealed class BayarWindow : Window
         kanan.Children.Add(Rakit.Label("Total belanja"));
         kanan.Children.Add(new TextBlock { Text = Format.Rupiah(total), FontSize = 34, FontWeight = FontWeights.Bold, FontFamily = Tema.Mono,
                                            Foreground = Tema.Navy, HorizontalAlignment = HorizontalAlignment.Right });
+        if (diskonNota > 0)
+            kanan.Children.Add(new TextBlock { Text = "sudah dipotong diskon " + Format.Rupiah(diskonNota), Foreground = Tema.Hijau,
+                                               FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right });
+        var diskon = Rakit.Tombol(diskonNota > 0 ? "F7  Ubah diskon nota" : "F7  Diskon nota", MintaDiskonNota);
+        diskon.HorizontalAlignment = HorizontalAlignment.Stretch; diskon.Focusable = false; diskon.Margin = new Thickness(0, 8, 0, 4);
+        kanan.Children.Add(diskon);
         kanan.Children.Add(Rakit.Label("Dibayar")); kanan.Children.Add(_dibayar);
         kanan.Children.Add(_labelKembali); kanan.Children.Add(_kembali);
         kanan.Children.Add(new Border { Height = 10 });
@@ -111,6 +119,8 @@ public sealed class BayarWindow : Window
     }
 
     private decimal Sisa => HitungBayar.Sisa(_total, _bayar);
+
+    private void MintaDiskonNota() { MintaDiskon = true; Close(); }
 
     private void Segarkan()
     {
@@ -227,6 +237,7 @@ public sealed class BayarWindow : Window
         switch (e.Key)
         {
             case Key.F6: UbahKredit(); e.Handled = true; break;
+            case Key.F7: MintaDiskonNota(); e.Handled = true; break;
             case Key.Enter: Enter(); e.Handled = true; break;
             case Key.Escape: Close(); e.Handled = true; break;
             case Key.Delete when _bayar.Count > 0 && _jumlah.Text.Length == 0:

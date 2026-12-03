@@ -216,6 +216,22 @@ public sealed partial class PenjualanViewModel : ObservableObject
         _ = Catat("DISKON_ITEM", baris.Nama + " " + teks, spvId);
     });
 
+    /// <summary>Diskon untuk seluruh nota (dari layar bayar): "10000", "5%", "3%+1%". Kosong / 0 = tanpa diskon.</summary>
+    public decimal DiskonNota => _nota.DiskonNota;
+
+    public void BeriDiskonNota(string teks, Guid? spvId) => Jalankan(() =>
+    {
+        teks = (teks ?? "").Replace(" ", "");
+        var subtotal = _nota.Hitung().Subtotal;
+        var rp = Diskon.Hitung(subtotal, teks);
+        if (rp < 0 || rp > subtotal) throw new AturanBisnisException("Diskon melebihi total belanja");
+        _nota.DiskonNotaPersen = null;
+        _nota.DiskonNota = rp;
+        Segarkan(Dipilih?.Item);
+        Info(rp > 0 ? $"Diskon nota {Format.Rupiah(rp)}" : "Diskon nota dihapus");
+        _ = Catat("DISKON_NOTA", teks, spvId);
+    });
+
     public void HapusBaris(BarisNotaVm baris, Guid? spvId) => Jalankan(() =>
     {
         _nota.Hapus(baris.Item);

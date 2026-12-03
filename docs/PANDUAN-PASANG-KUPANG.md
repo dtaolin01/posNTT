@@ -143,6 +143,7 @@ Di akhir tampil isi file **`C:\PosToko\rahasia\untuk-PC-kasir.txt`** — **foto 
 - [ ] **F5** tunda nota → layani pembeli lain → **F6** panggil kembali
 - [ ] **F12** bayar tunai → struk keluar & laci terbuka → kembalian benar
 - [ ] Bayar campur: QRIS sebagian (F4) + tunai sisa (F1)
+- [ ] Di layar bayar tekan **F7** → diskon seluruh nota (mis. `10000` atau `5%`) → PIN supervisor bila kasir → total di layar bayar berkurang
 - [ ] Bayar **kredit** (F6 di layar bayar, butuh pelanggan dengan limit) → struk menunjukkan sisa piutang
 - [ ] **Ctrl+P** cetak ulang struk terakhir (tertulis CETAK ULANG)
 - [ ] **F8** retur: ketik nomor nota dari struk → isi qty retur → PIN supervisor → uang kembali dicetak

@@ -182,9 +182,26 @@ public partial class MainWindow : Window
     private async Task BayarAsync()
     {
         if (_vm.Baris.Count == 0) return;
-        var w = new BayarWindow(this, _vm.Total, "nota baru", _vm.Pelanggan, _vm.Nota.PelangganId is not null, _vm.Konteks.Printer.BukaLaci);
-        if (w.ShowDialog() != true) return;
-        await Sibuk(() => _vm.SelesaikanAsync(w.Pembayaran, w.CaraBayar, w.CetakStruk, w.BukaLaci));
+        while (true)
+        {
+            var w = new BayarWindow(this, _vm.Total, "nota baru", _vm.Pelanggan, _vm.Nota.PelangganId is not null, _vm.Konteks.Printer.BukaLaci, _vm.DiskonNota);
+            var hasil = w.ShowDialog();
+            if (w.MintaDiskon) { await DiskonNotaAsync(); continue; }   // F7 di layar bayar -> isi diskon -> layar bayar dibuka lagi
+            if (hasil != true) return;
+            await Sibuk(() => _vm.SelesaikanAsync(w.Pembayaran, w.CaraBayar, w.CetakStruk, w.BukaLaci));
+            return;
+        }
+    }
+
+    private async Task DiskonNotaAsync()
+    {
+        var teks = Dialog.Input(this, "Diskon Nota (F7)",
+            $"Diskon untuk seluruh belanja: rupiah (10000), persen (5%), atau bertingkat (3%+1%). Kosong / 0 = tanpa diskon",
+            _vm.DiskonNota > 0 ? Format.Angka(_vm.DiskonNota) : "");
+        if (teks is null) return;
+        var (boleh, spv) = await Izinkan.CekAsync(this, _vm.Konteks, _vm.Sesi.Kasir, Izin.KasirDiskon, "Diskon nota");
+        if (!boleh) return;
+        _vm.BeriDiskonNota(teks, spv);
     }
 
     private async Task CetakUlangAsync()
