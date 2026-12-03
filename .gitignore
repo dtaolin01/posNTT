@@ -10,3 +10,4 @@ appsettings.PusatLokal.json
 publish/
 *.dump
 TestResults/
+tools/impor-isx/keluaran/

@@ -8,6 +8,12 @@ SET search_path TO pos, public;
 INSERT INTO satuan (kode, nama) VALUES
   ('KLG','Kaleng'), ('CRT','Karton'), ('DZ','Lusin'), ('PCS','Pcs'), ('LBR','Lembar'),
   ('PAK','Pak'), ('PIL','Pail'), ('SAK','Sak'), ('BTL','Botol'), ('KG','Kilogram'), ('M','Meter');
+-- Satuan yang dipakai data ISX Toko Lasiana (Kupang). Harus ada di SEMUA server sebelum barang tersinkron.
+INSERT INTO satuan (kode, nama) VALUES
+  ('BJ','Biji'), ('BTG','Batang'), ('DOS','Dos'), ('EMBER','Ember'), ('IKAT','Ikat'), ('KARUNG','Karung'),
+  ('KLNG','Kaleng'), ('KTK','Kotak'), ('LEMBAR','Lembar'), ('METER','Meter'), ('PAIL','Pail'), ('PETI','Peti'),
+  ('PSG','Pasang'), ('ROL','Rol'), ('ZAK','Zak'), ('ZET','Set')
+ON CONFLICT (kode) DO NOTHING;
 
 INSERT INTO level_harga (kode, nama, urutan) VALUES
   ('ECER','Eceran',1), ('GROSIR_A','Grosir A',2), ('GROSIR_B','Grosir B',3);
